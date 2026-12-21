@@ -26,7 +26,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="title-cover-wrap">
           <img
             src="./assets/titel.webp"
-            alt="Guardians of the Forest – Im Schatten der Hexe"
+            alt="Guardians of the Forest – Bär & Hase: Kampf gegen die Schattenhexe"
             className="title-cover-img"
           />
         </div>
@@ -34,7 +34,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="title-info">
           <h1>Guardians of the Forest</h1>
           <p className="title-subtitle">
-            Bär &amp; Hase – Im Schatten der Hexe · Solo-Edition
+            Bär &amp; Hase – Kampf gegen die Schattenhexe · Solo-Edition
           </p>
 
           <blockquote className="title-story">
