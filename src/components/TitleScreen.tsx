@@ -26,15 +26,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="title-cover-wrap">
           <img
             src="./assets/titel.webp"
-            alt="Bäraldoria – Im Schatten der Hexe"
+            alt="Guardians of the Forest – Im Schatten der Hexe"
             className="title-cover-img"
           />
         </div>
 
         <div className="title-info">
-          <h1>Bär &amp; Hase – Im Schatten der Hexe</h1>
+          <h1>Guardians of the Forest</h1>
           <p className="title-subtitle">
-            Solo-Edition · Steuere Bär und Hase gemeinsam gegen die Dunkelheit
+            Bär &amp; Hase – Im Schatten der Hexe · Solo-Edition
           </p>
 
           <blockquote className="title-story">
@@ -91,7 +91,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
           <p className="credit-line">
             <Sparkles size={12} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-            Basierend auf dem Brettspiel „Bäraldoria – Bär &amp; Hase“ von Helen Carstens (2026) ·
+            Basierend auf dem Brettspiel „Guardians of the Forest“ von Helen Carstens (2026) ·
             Alle 30 Ereigniskarten, 12 Geheimziele &amp; 6 Wald-Gegenstände enthalten.
           </p>
         </div>

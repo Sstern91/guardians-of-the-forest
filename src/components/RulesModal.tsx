@@ -21,7 +21,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
           }}
         >
           <h2 className="modal-title" style={{ margin: 0 }}>
-            Spielanleitung – Bär &amp; Hase: Im Schatten der Hexe
+            Spielanleitung – Guardians of the Forest
           </h2>
           <button type="button" className="icon-btn" onClick={onClose}>
             <X size={16} /> Schließen

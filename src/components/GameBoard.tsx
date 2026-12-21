@@ -47,7 +47,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({ state, onSelectMove }) => 
     <div className="board-frame">
       <img
         src="./assets/spielplan.webp"
-        alt="Spielplan Bäraldoria"
+        alt="Spielplan Guardians of the Forest"
         className="board-img"
         draggable={false}
       />

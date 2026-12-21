@@ -43,8 +43,8 @@ import {
 } from './game/engine';
 import { CharacterId, DifficultyId, GameState, ItemId, NodeId, TestKind } from './game/types';
 
-const SAVE_KEY = 'baeraldoria_solo_save_v1';
-const HIGHSCORE_KEY = 'baeraldoria_solo_highscore_v1';
+const SAVE_KEY = 'guardians_of_the_forest_solo_save_v1';
+const HIGHSCORE_KEY = 'guardians_of_the_forest_solo_highscore_v1';
 
 export default function App() {
   const [state, setState] = useState<GameState | null>(null);
@@ -667,7 +667,7 @@ export default function App() {
       {/* TOP HUD BAR */}
       <header className="top-bar">
         <div className="brand-mini">
-          <h2>Bäraldoria · Solo</h2>
+          <h2>Guardians of the Forest · Solo</h2>
         </div>
 
         <div className="status-pills">

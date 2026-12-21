@@ -49,7 +49,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </h2>
           <p className="modal-desc" style={{ maxWidth: 620, margin: '0 auto' }}>
             {isVictory
-              ? `Das Herz des Waldes erstrahlt wieder in vollem Glanz! Du hast Bäraldoria in Runde ${state.round} gerettet.`
+              ? `Das Herz des Waldes erstrahlt wieder in vollem Glanz! Du hast den Zauberwald in Runde ${state.round} gerettet.`
               : state.outcome === 'defeat_shadow'
                 ? `Die Schattenhexe hat Feld ${state.maxShadow} erreicht, bevor alle drei Prüfungen bestanden wurden.`
                 : 'Der Bär und der Hase haben gleichzeitig alle Lebensherzen verloren.'}

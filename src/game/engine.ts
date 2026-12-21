@@ -465,7 +465,7 @@ export function advanceWitchDirectly(
     };
     return addLog(
       next,
-      'Die Schattenhexe hat das Ende ihrer Leiste erreicht! Die Dunkelheit verschlingt Bäraldoria.',
+      'Die Schattenhexe hat das Ende ihrer Leiste erreicht! Die Dunkelheit verschlingt den Zauberwald.',
       'witch'
     );
   }
@@ -1572,7 +1572,7 @@ export function getSoloRank(totalStars: number): { title: string; subtitle: stri
   if (totalStars >= 14) {
     return {
       title: 'Legendärer Hüter des Zauberwaldes',
-      subtitle: 'Die Sterne von Bäraldoria besingen euren Ruhm für alle Ewigkeit!',
+      subtitle: 'Die Sterne des Zauberwaldes besingen euren Ruhm für alle Ewigkeit!',
     };
   }
   if (totalStars >= 10) {
@@ -1583,7 +1583,7 @@ export function getSoloRank(totalStars: number): { title: string; subtitle: stri
   }
   if (totalStars >= 6) {
     return {
-      title: 'Kristallwächter Bäraldorias',
+      title: 'Kristallwächter des Waldes',
       subtitle: 'Starkes Abenteuer! Das Herz des Waldes strahlt wieder hell.',
     };
   }

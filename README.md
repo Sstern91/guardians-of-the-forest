@@ -1,6 +1,8 @@
-# Bäraldoria – Bär & Hase: Im Schatten der Hexe (Solo-Webapp)
+# Guardians of the Forest (Solo-Webapp)
 
-Digitale Solo-Edition des Brettspiels von Helen Carstens (2026) mit sämtlichem Original-Artwork (Titelbild, Spielplan, Waldhändler, alle 30 Ereigniskarten, 12 Geheimzielkarten, 6 Wald-Gegenstandskarten, Charakter- und Übersichtskarten).
+Digitale Solo-Edition des Brettspiels **Guardians of the Forest** (Bär & Hase – Im Schatten der Hexe) von Helen Carstens (2026) mit sämtlichem Original-Artwork (Titelbild, Spielplan, Waldhändler, alle 30 Ereigniskarten, 12 Geheimzielkarten, 6 Wald-Gegenstandskarten, Charakter- und Übersichtskarten).
+
+**Live spielen:** https://sstern91.github.io/guardians-of-the-forest/
 
 ## Starten
 

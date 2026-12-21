@@ -1,4 +1,4 @@
-name: Deploy Bäraldoria Solo Webapp to GitHub Pages
+name: Deploy Guardians of the Forest Solo Webapp to GitHub Pages
 
 on:
   push:
