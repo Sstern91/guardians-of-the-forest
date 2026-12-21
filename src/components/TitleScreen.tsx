@@ -263,7 +263,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <input
                     type="text"
                     className="input-field"
-                    placeholder="z. B. Helen, Sascha, Lea ..."
+                    placeholder="z. B. Helen, Sascha, Steffi ..."
                     value={playerName}
                     maxLength={22}
                     onChange={(e) => setPlayerName(e.target.value)}
