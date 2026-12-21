@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, RotateCcw, Sparkles, Trophy, BookOpen } from 'lucide-react';
+import { BookOpen, Compass, Play, RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import { DIFFICULTIES } from '../game/boardData';
 import { DifficultyId } from '../game/types';
 
@@ -8,6 +8,7 @@ interface TitleScreenProps {
   highScore: number;
   onStartNew: (difficulty: DifficultyId) => void;
   onResume: () => void;
+  onOpenTutorial: () => void;
   onOpenRules: () => void;
 }
 
@@ -16,6 +17,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   highScore,
   onStartNew,
   onResume,
+  onOpenTutorial,
   onOpenRules,
 }) => {
   const [selectedDiff, setSelectedDiff] = useState<DifficultyId>('standard');
@@ -34,16 +36,30 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="title-info">
           <h1>Guardians of the Forest</h1>
           <p className="title-subtitle">
-            Bär &amp; Hase – Kampf gegen die Schattenhexe · Solo-Edition
+            Bär &amp; Hase – Kampf gegen die Schattenhexe
           </p>
 
-          <blockquote className="title-story">
-            Die Schattenhexe hat die drei Mondkristalle gestohlen, im Wald versteckt und das
-            Herz des Waldes verdunkelt. Führe den starken Bären und den flinken Hasen durch den
-            Flüsterwald, das Pilzdorf, den Kristallsee, den Drachenberg und das Schattenmoor,
-            birg alle drei Kristalle und bestehe die drei Final-Prüfungen – bevor die
-            Schattenhexe gewinnt!
-          </blockquote>
+          {/* Prominent Tabletop Companion Card for QR-code box scanners */}
+          <div className="tutorial-cta-card">
+            <div className="tutorial-cta-head">
+              <Compass size={22} color="var(--emerald)" />
+              <div>
+                <strong>Physisches Brettspiel vor dir?</strong>
+                <span>
+                  Lass dich Schritt für Schritt durch Aufbau &amp; die ersten Runden am Tisch
+                  führen!
+                </span>
+              </div>
+            </div>
+            <button type="button" className="btn-emerald" onClick={onOpenTutorial}>
+              <Compass size={17} />
+              Interaktives Brettspiel-Tutorial starten
+            </button>
+          </div>
+
+          <div className="solo-divider">
+            <span>Oder digital alleine im Browser spielen</span>
+          </div>
 
           <div className="difficulty-list" role="radiogroup" aria-label="Schwierigkeitsgrad">
             {DIFFICULTIES.map((d) => (
@@ -72,13 +88,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {hasSavedGame && (
               <button type="button" className="btn-secondary" onClick={onResume}>
                 <RotateCcw size={16} />
-                Gespeichertes Spiel fortsetzen
+                Fortsetzen
               </button>
             )}
 
             <button type="button" className="btn-secondary" onClick={onOpenRules}>
               <BookOpen size={16} />
-              Spielanleitung
+              Regeln
             </button>
           </div>
 

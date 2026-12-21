@@ -15,6 +15,7 @@ import { GameBoard } from './components/GameBoard';
 import { GameOverModal } from './components/GameOverModal';
 import { PromptModal } from './components/PromptModal';
 import { RulesModal } from './components/RulesModal';
+import { TabletopTutorial } from './components/TabletopTutorial';
 import { TitleScreen } from './components/TitleScreen';
 import { LOG_BARRIERS } from './game/boardData';
 import { evaluateSecretGoal, ITEM_CARDS, ITEM_ORDER, SECRET_GOALS_BY_ID } from './game/cardsData';
@@ -48,6 +49,14 @@ const HIGHSCORE_KEY = 'guardians_of_the_forest_solo_highscore_v1';
 
 export default function App() {
   const [state, setState] = useState<GameState | null>(null);
+  const [showTutorial, setShowTutorial] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('mode') === 'tutorial';
+    } catch {
+      return false;
+    }
+  });
   const [hasSavedGame, setHasSavedGame] = useState<boolean>(false);
   const [highScore, setHighScore] = useState<number>(0);
   const [showRules, setShowRules] = useState<boolean>(false);
@@ -643,6 +652,18 @@ export default function App() {
     });
   };
 
+  if (showTutorial && !state) {
+    return (
+      <TabletopTutorial
+        onExit={() => setShowTutorial(false)}
+        onStartSolo={() => {
+          setShowTutorial(false);
+          setState(createInitialGameState('standard'));
+        }}
+      />
+    );
+  }
+
   if (!state) {
     return (
       <>
@@ -651,6 +672,7 @@ export default function App() {
           highScore={highScore}
           onStartNew={handleStartNew}
           onResume={handleResume}
+          onOpenTutorial={() => setShowTutorial(true)}
           onOpenRules={() => setShowRules(true)}
         />
         {showRules && <RulesModal onClose={() => setShowRules(false)} />}
