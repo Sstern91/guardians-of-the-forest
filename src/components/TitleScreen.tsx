@@ -558,8 +558,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
           <p className="credit-line">
             <Sparkles size={12} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-            Basierend auf „Guardians of the Forest“ von Helen Carstens (2026) · Alle 30
-            Ereigniskarten, 12 Geheimziele &amp; 6 Wald-Gegenstände enthalten.
+            Basierend auf „Guardians of the Forest“ von Helen Carstens (2026)
           </p>
         </div>
       </div>
