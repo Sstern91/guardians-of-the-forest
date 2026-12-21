@@ -1,5 +1,7 @@
 export type CharacterId = 'bear' | 'hare';
 
+export type PlayMode = 'solo' | 'online' | 'local';
+
 export type RegionId =
   | 'fluesterwald'
   | 'pilzdorf'
@@ -27,10 +29,10 @@ export interface BoardNode {
   number?: number;
   type: FieldType;
   region: RegionId;
-  x: number; // 0..100 percentage on spielplan.webp
-  y: number; // 0..100 percentage on spielplan.webp
-  next?: NodeId; // standard clockwise next field
-  prev?: NodeId; // previous field (for Der Sturm moving 2 back)
+  x: number;
+  y: number;
+  next?: NodeId;
+  prev?: NodeId;
   isPilzdorf?: boolean;
   isShortcutJunction?: boolean;
 }
@@ -100,21 +102,23 @@ export interface DifficultyConfig {
   startingCoins: number;
 }
 
-export interface CharacterState {
-  id: CharacterId;
+export interface LobbyPlayerConfig {
+  id: string;
   name: string;
-  position: NodeId;
-  hearts: number;
-  maxHearts: number;
-  coins: number;
-  stars: number;
-  items: ItemId[];
-  rerollUsedThisRound: boolean;
-  skipNextTurn: boolean;
-  fogDebuff: boolean; // Dichter Nebel: next movement roll capped at 3
-  compassBonus: boolean; // Goldener Kompass: next movement +3
-  secretGoalId: string;
-  // Tracking stats for Geheimziele
+  team: CharacterId;
+  color: string;
+  isHost?: boolean;
+  connected?: boolean;
+}
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  team: CharacterId;
+  color: string;
+  stars: number; // Personal stars!
+  secretGoalId: string; // Personal secret goal!
+  // Personal stats for Geheimziele
   regionsVisited: RegionId[];
   treesIdentified: number;
   helpActionsUsed: number;
@@ -124,6 +128,20 @@ export interface CharacterState {
   crystalsCollected: number;
   coinsSpentOnHelpOrItems: number;
   rolledSix: boolean;
+}
+
+export interface CharacterState {
+  id: CharacterId;
+  name: string;
+  position: NodeId;
+  hearts: number;
+  maxHearts: number;
+  coins: number; // Team coins!
+  items: ItemId[]; // Team items!
+  rerollUsedThisRound: boolean;
+  skipNextTurn: boolean;
+  fogDebuff: boolean;
+  compassBonus: boolean;
 }
 
 export type TestKind = 'kraft' | 'geschick' | 'plain';
@@ -145,8 +163,10 @@ export interface ActiveTest {
     | 'finale_kristalle';
   title: string;
   description: string;
-  roller: CharacterId;
-  allowedKinds: TestKind[]; // e.g. ['kraft', 'geschick'] or ['kraft'] or ['plain']
+  roller: CharacterId; // Which figure's stats/bonuses apply
+  rollerPlayerId: string; // Which individual player gets personal star/stats credit!
+  allowPlayerSwitch?: boolean; // For Erkunden Waldbewohner tests
+  allowedKinds: TestKind[];
   chosenKind: TestKind;
   difficulty: number;
   rawRoll: number | null;
@@ -160,25 +180,33 @@ export interface ActiveTest {
 }
 
 export type PromptState =
-  | { type: 'zaubertrank'; characterId: CharacterId }
+  | { type: 'zaubertrank'; characterId: CharacterId; playerId: string }
   | { type: 'test'; test: ActiveTest }
   | { type: 'event_reveal'; card: EventCard; fromAction: boolean }
   | { type: 'event_beaver'; card: EventCard }
   | { type: 'event_dornenfalle'; card: EventCard; victim: CharacterId }
-  | { type: 'event_riddle'; card: EventCard; answered?: boolean; correct?: boolean; chosen?: string }
-  | { type: 'event_fox'; card: EventCard }
-  | { type: 'event_owl'; card: EventCard }
-  | { type: 'event_fairy'; card: EventCard }
+  | {
+      type: 'event_riddle';
+      card: EventCard;
+      responderPlayerId: string;
+      allowTakeover: boolean;
+      answered?: boolean;
+      correct?: boolean;
+      chosen?: string;
+    }
+  | { type: 'event_fox'; card: EventCard; responderPlayerId: string; allowTakeover: boolean }
+  | { type: 'event_owl'; card: EventCard; responderPlayerId: string; allowTakeover: boolean }
+  | { type: 'event_fairy'; card: EventCard; responderPlayerId: string; allowTakeover: boolean }
   | { type: 'event_dwarf'; card: EventCard }
   | { type: 'event_fish'; card: EventCard }
   | { type: 'event_toad'; card: EventCard }
   | { type: 'event_shopper'; card: EventCard }
-  | { type: 'event_reward_choice'; card: EventCard; characterId: CharacterId }
-  | { type: 'damage_confirm'; characterId: CharacterId; reason: string; afterAction?: 'continue' | 'turn_phase' }
+  | { type: 'event_reward_choice'; card: EventCard; characterId: CharacterId; playerId: string }
+  | { type: 'damage_confirm'; characterId: CharacterId; reason: string }
   | { type: 'witch_advance_confirm'; reason: 'round_end' | 'rabe' }
-  | { type: 'shop'; freeMode: boolean; buyer: CharacterId }
-  | { type: 'help_modal'; helper: CharacterId }
-  | { type: 'finale_modal'; characterId: CharacterId };
+  | { type: 'shop'; freeMode: boolean; buyer: CharacterId; buyerPlayerId: string }
+  | { type: 'help_modal'; helper: CharacterId; helperPlayerId: string }
+  | { type: 'finale_modal'; characterId: CharacterId; playerId: string };
 
 export type TurnPhase =
   | 'roll_move'
@@ -189,16 +217,16 @@ export type TurnPhase =
   | 'game_over';
 
 export interface FinaleState {
-  wurzeln: CharacterId | null; // Krafttest 7
-  zauber: CharacterId | null; // Geschicktest 7
-  kristalle: CharacterId | null; // 3 Waldmünzen + 4+
+  wurzeln: CharacterId | null;
+  zauber: CharacterId | null;
+  kristalle: CharacterId | null;
 }
 
 export interface LogEntry {
   id: string;
   round: number;
   text: string;
-  tone: 'info' | 'good' | 'bad' | 'magic' | 'witch';
+  tone: 'info' | 'good' | 'bad' | 'magic' | 'witch' | 'chat';
 }
 
 export interface MoveOption {
@@ -211,37 +239,70 @@ export interface MoveOption {
 
 export interface GameState {
   started: boolean;
+  playMode: PlayMode;
   difficulty: DifficultyId;
   round: number;
   activeCharacter: CharacterId;
+  activePlayerId: string; // Current acting player within the active team
+  teamTurnIndex: Record<CharacterId, number>; // Rotation counter per team
   phase: TurnPhase;
-  shadowPos: number; // 0..maxShadow
+  shadowPos: number;
   maxShadow: number;
+  players: PlayerState[];
   characters: Record<CharacterId, CharacterState>;
-  // Crystals on board: true = still on field, false = placed in Herz des Waldes
   crystalsOnBoard: Record<'12' | '19' | '33', boolean>;
-  crystalsCollectedOrder: Array<{ field: '12' | '19' | '33'; by: CharacterId }>;
-  // Logs broken by Bear or Beaver
+  crystalsCollectedOrder: Array<{ field: '12' | '19' | '33'; by: CharacterId; playerId: string }>;
   brokenLogs: string[];
-  // Shop items still available (each can only be bought once)
   shopAvailable: ItemId[];
-  // Event deck & discard
   eventDeck: string[];
   eventDiscard: string[];
-  // Movement roll for current turn
   moveRollRaw: number | null;
   moveRollTotal: number | null;
   moveOptions: MoveOption[];
   bonusMoveLabel: string | null;
   actionTakenThisTurn: boolean;
-  // Interactive prompt/modal currently active
   prompt: PromptState | null;
-  // Queued next phase after prompt finishes
   afterPromptPhase: TurnPhase | null;
-  // Finale trials
   finale: FinaleState;
-  // End state
   outcome: 'playing' | 'victory' | 'defeat_shadow' | 'defeat_hearts';
-  // Event log
   log: LogEntry[];
 }
+
+export type GameAction =
+  | { type: 'SELECT_TEAM_PLAYER'; playerId: string }
+  | { type: 'ROLL_MOVE' }
+  | { type: 'REROLL_MOVE_FEATHER' }
+  | { type: 'EXECUTE_MOVE'; nodeId: NodeId }
+  | { type: 'ACTION_SEARCH' }
+  | { type: 'ACTION_REST' }
+  | { type: 'ACTION_TRADE' }
+  | { type: 'ACTION_HELP' }
+  | { type: 'ACTION_EXPLORE' }
+  | { type: 'ACTION_FINALE' }
+  | { type: 'END_TURN' }
+  | { type: 'USE_ITEM'; charId: CharacterId; itemId: ItemId }
+  | { type: 'ZAUBERTRANK_CHOICE'; choice: 'star' | 'shadow' }
+  | { type: 'SELECT_TEST_KIND'; kind: TestKind }
+  | { type: 'SET_PROMPT_RESPONDER'; playerId: string }
+  | { type: 'ROLL_TEST'; reroll?: 'char' | 'feather' }
+  | { type: 'CONFIRM_TEST' }
+  | { type: 'RESOLVE_EVENT_CARD' }
+  | { type: 'BEAVER_REMOVE_LOG'; logId: string }
+  | { type: 'DORNENFALLE_CHOICE'; bearIntercept: boolean }
+  | { type: 'ANSWER_RIDDLE'; answer: string }
+  | { type: 'FINISH_RIDDLE' }
+  | { type: 'TIMED_CHALLENGE_RESULT'; success: boolean; detail: string }
+  | { type: 'DWARF_CHOICE'; help: boolean }
+  | { type: 'FISH_SWAP'; give: 'coin' | 'star' | 'heart' | 'none'; get?: 'coin' | 'star' | 'heart' }
+  | {
+      type: 'TOAD_SWAP';
+      action: 'coin_to_other' | 'coin_from_other' | 'heart_to_other' | 'heart_from_other' | 'none';
+    }
+  | { type: 'EVENT_REWARD_CHOICE'; reward: 'coin' | 'star' }
+  | { type: 'DAMAGE_CHOICE'; useAmulet: boolean }
+  | { type: 'WITCH_ADVANCE_CHOICE'; useLanternHolder: CharacterId | null }
+  | { type: 'BUY_ITEM'; itemId: ItemId }
+  | { type: 'CLOSE_OPTIONAL_PROMPT' }
+  | { type: 'HELP_CHOICE'; kind: 'coin' | 'heart' }
+  | { type: 'START_FINALE_TRIAL'; trial: 'wurzeln' | 'zauber' | 'kristalle' }
+  | { type: 'SEND_CHAT'; senderName: string; text: string };

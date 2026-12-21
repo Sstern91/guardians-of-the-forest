@@ -14,12 +14,24 @@ import {
   EventCard,
   GameState,
   ItemId,
+  LobbyPlayerConfig,
   LogEntry,
   MoveOption,
   NodeId,
+  PlayerState,
+  PlayMode,
   TestKind,
   TurnPhase,
 } from './types';
+
+export const PLAYER_COLORS = [
+  '#f59e0b',
+  '#34d399',
+  '#38bdf8',
+  '#f472b6',
+  '#a78bfa',
+  '#fb7185',
+];
 
 let uidCounter = 1;
 function uid(prefix: string): string {
@@ -48,7 +60,26 @@ export function addLog(
   const entry: LogEntry = { id: uid('log'), round: state.round, text, tone };
   return {
     ...state,
-    log: [entry, ...state.log].slice(0, 80),
+    log: [entry, ...state.log].slice(0, 100),
+  };
+}
+
+export function getPlayer(state: GameState, playerId: string): PlayerState {
+  return state.players.find((p) => p.id === playerId) || state.players[0];
+}
+
+export function getTeamPlayers(state: GameState, team: CharacterId): PlayerState[] {
+  return state.players.filter((p) => p.team === team);
+}
+
+export function updatePlayer(
+  state: GameState,
+  playerId: string,
+  updater: (p: PlayerState) => PlayerState
+): GameState {
+  return {
+    ...state,
+    players: state.players.map((p) => (p.id === playerId ? updater(p) : p)),
   };
 }
 
@@ -66,25 +97,32 @@ export function getCharBonus(charId: CharacterId, kind: TestKind): number {
   return 0;
 }
 
-export function createInitialGameState(difficultyId: DifficultyId = 'standard'): GameState {
+export function createMultiplayerGameState(
+  lobbyPlayers: LobbyPlayerConfig[],
+  difficultyId: DifficultyId = 'standard',
+  playMode: PlayMode = 'local'
+): GameState {
   const diff = DIFFICULTIES.find((d) => d.id === difficultyId) || DIFFICULTIES[0];
   const shuffledGoals = shuffle(SECRET_GOALS);
   const deck = shuffle(EVENT_CARDS.map((c) => c.id));
 
-  const makeChar = (id: CharacterId, name: string, secretGoalId: string): CharacterState => ({
-    id,
-    name,
-    position: 'zuhause',
-    hearts: 3,
-    maxHearts: 3,
-    coins: diff.startingCoins,
+  // Ensure both teams have at least 1 player
+  const normalized = lobbyPlayers.map((lp, idx) => ({
+    ...lp,
+    color: lp.color || PLAYER_COLORS[idx % PLAYER_COLORS.length],
+  }));
+  const hasBear = normalized.some((p) => p.team === 'bear');
+  const hasHare = normalized.some((p) => p.team === 'hare');
+  if (!hasBear && normalized.length > 0) normalized[0].team = 'bear';
+  if (!hasHare && normalized.length > 1) normalized[normalized.length - 1].team = 'hare';
+
+  const players: PlayerState[] = normalized.map((lp, idx) => ({
+    id: lp.id,
+    name: lp.name.trim() || `Spieler ${idx + 1}`,
+    team: lp.team,
+    color: lp.color,
     stars: 0,
-    items: [],
-    rerollUsedThisRound: false,
-    skipNextTurn: false,
-    fogDebuff: false,
-    compassBonus: false,
-    secretGoalId,
+    secretGoalId: shuffledGoals[idx % shuffledGoals.length].id,
     regionsVisited: ['fluesterwald'],
     treesIdentified: 0,
     helpActionsUsed: 0,
@@ -94,19 +132,48 @@ export function createInitialGameState(difficultyId: DifficultyId = 'standard'):
     crystalsCollected: 0,
     coinsSpentOnHelpOrItems: 0,
     rolledSix: false,
+  }));
+
+  const firstBearPlayer = players.find((p) => p.team === 'bear') || players[0];
+
+  const makeChar = (id: CharacterId, name: string): CharacterState => ({
+    id,
+    name,
+    position: 'zuhause',
+    hearts: 3,
+    maxHearts: 3,
+    coins: diff.startingCoins,
+    items: [],
+    rerollUsedThisRound: false,
+    skipNextTurn: false,
+    fogDebuff: false,
+    compassBonus: false,
   });
 
-  const initial: GameState = {
+  const bearNames = players
+    .filter((p) => p.team === 'bear')
+    .map((p) => p.name)
+    .join(', ');
+  const hareNames = players
+    .filter((p) => p.team === 'hare')
+    .map((p) => p.name)
+    .join(', ');
+
+  return {
     started: true,
+    playMode,
     difficulty: diff.id,
     round: 1,
     activeCharacter: 'bear',
+    activePlayerId: firstBearPlayer.id,
+    teamTurnIndex: { bear: 0, hare: 0 },
     phase: 'roll_move',
     shadowPos: 0,
     maxShadow: diff.maxShadow,
+    players,
     characters: {
-      bear: makeChar('bear', 'Der Bär', shuffledGoals[0].id),
-      hare: makeChar('hare', 'Der Hase', shuffledGoals[1].id),
+      bear: makeChar('bear', 'Der Bär'),
+      hare: makeChar('hare', 'Der Hase'),
     },
     crystalsOnBoard: { '12': true, '19': true, '33': true },
     crystalsCollectedOrder: [],
@@ -127,13 +194,58 @@ export function createInitialGameState(difficultyId: DifficultyId = 'standard'):
       {
         id: uid('log'),
         round: 1,
-        text: `Das Abenteuer beginnt! Finde alle 3 Mondkristalle und besiege die Schattenhexe vor Feld ${diff.maxShadow}. Der Bär beginnt.`,
+        text: `Das Abenteuer beginnt! Team Bär (${bearNames}) & Team Hase (${hareNames}) treten gemeinsam gegen die Schattenhexe an. ${firstBearPlayer.name} (Der Bär) beginnt!`,
         tone: 'magic',
       },
     ],
   };
+}
 
-  return initial;
+export function createSoloGameState(difficultyId: DifficultyId = 'standard'): GameState {
+  const base = createMultiplayerGameState(
+    [
+      { id: 'solo_bear', name: 'Der Bär', team: 'bear', color: PLAYER_COLORS[0] },
+      { id: 'solo_hare', name: 'Der Hase', team: 'hare', color: PLAYER_COLORS[1] },
+    ],
+    difficultyId,
+    'solo'
+  );
+  return {
+    ...base,
+    log: [
+      {
+        id: uid('log'),
+        round: 1,
+        text: `Das Solo-Abenteuer beginnt! Finde alle 3 Mondkristalle und besiege die Schattenhexe vor Feld ${base.maxShadow}. Der Bär beginnt.`,
+        tone: 'magic',
+      },
+    ],
+  };
+}
+
+export function getSoloRank(totalStars: number): { title: string; subtitle: string } {
+  if (totalStars >= 14) {
+    return {
+      title: 'Legendärer Hüter des Zauberwaldes',
+      subtitle: 'Die Sterne des Zauberwaldes besingen euren Ruhm für alle Ewigkeit!',
+    };
+  }
+  if (totalStars >= 10) {
+    return {
+      title: 'Hüter des Zauberwaldes',
+      subtitle: 'Meisterhaft gespielt – Bär und Hase sind unaufhaltsam!',
+    };
+  }
+  if (totalStars >= 6) {
+    return {
+      title: 'Kristallwächter des Waldes',
+      subtitle: 'Starkes Abenteuer! Das Herz des Waldes strahlt wieder hell.',
+    };
+  }
+  return {
+    title: 'Mutiger Waldwanderer',
+    subtitle: 'Der Wald ist gerettet! Schaffst du beim nächsten Mal noch mehr Sterne?',
+  };
 }
 
 function findLogBetween(from: NodeId, to: NodeId): string | null {
@@ -143,16 +255,6 @@ function findLogBetween(from: NodeId, to: NodeId): string | null {
   return found ? found.id : null;
 }
 
-/**
- * Compute all reachable destination fields for a character with up to `maxSteps` steps.
- * Respects:
- * - Staying put (0 steps) unless `mustMove` is true
- * - Forward movement along the ring
- * - Baumstämme blocking Hase until Bär (or Biber) breaks them
- * - Bär breaking any Baumstamm he walks over
- * - Hase shortcuts around/through Das Herz des Waldes
- * - Entering Das Herz des Waldes once all 3 Mondkristalle are collected (from entrances or leaving herz)
- */
 export function computeMoveOptions(
   state: GameState,
   charId: CharacterId,
@@ -192,7 +294,6 @@ export function computeMoveOptions(
     const edges: Array<{ to: NodeId; cost: number; isShortcut: boolean }> = [];
 
     if (cur.nodeId === 'herz') {
-      // Can exit Herz back to any entrance if desired (costs 1 step)
       for (const ent of HERZ_ENTRANCES) {
         edges.push({ to: ent, cost: 1, isShortcut: false });
       }
@@ -201,7 +302,6 @@ export function computeMoveOptions(
       if (node?.next) {
         edges.push({ to: node.next, cost: 1, isShortcut: false });
       }
-      // Hase shortcuts around/through Das Herz des Waldes
       if (charId === 'hare') {
         for (const sc of HARE_SHORTCUTS) {
           if (sc.from === cur.nodeId) {
@@ -209,7 +309,6 @@ export function computeMoveOptions(
           }
         }
       }
-      // Entering Das Herz des Waldes once all 3 Mondkristalle are collected
       if (finaleOpen && HERZ_ENTRANCES.includes(cur.nodeId)) {
         edges.push({ to: 'herz', cost: 1, isShortcut: false });
       }
@@ -224,7 +323,6 @@ export function computeMoveOptions(
       let breaksLogs = cur.breaksLogs;
       if (logId && !state.brokenLogs.includes(logId) && !cur.breaksLogs.includes(logId)) {
         if (charId === 'hare') {
-          // Hase cannot cross an unbroken Baumstamm!
           continue;
         } else {
           breaksLogs = [...cur.breaksLogs, logId];
@@ -254,7 +352,6 @@ export function computeMoveOptions(
         });
       }
 
-      // If entering Herz des Waldes, stop there (don't walk straight through in the same move unless Hase used shortcut)
       if (edge.to !== 'herz') {
         queue.push(nextItem);
       }
@@ -264,7 +361,6 @@ export function computeMoveOptions(
   return Array.from(best.values());
 }
 
-/** Draw the next event card, reshuffling discard if needed */
 export function drawEventCard(
   state: GameState
 ): { state: GameState; card: EventCard } {
@@ -287,12 +383,13 @@ export function drawEventCard(
   };
 }
 
-/** Start a test prompt (rollable dice test) */
 export function createTest(params: {
   source: ActiveTest['source'];
   title: string;
   description: string;
   roller: CharacterId;
+  rollerPlayerId: string;
+  allowPlayerSwitch?: boolean;
   allowedKinds: TestKind[];
   difficulty: number;
   cardImage?: string;
@@ -300,7 +397,6 @@ export function createTest(params: {
   state: GameState;
 }): ActiveTest {
   const ch = params.state.characters[params.roller];
-  // Default to character's strongest allowed kind
   let defaultKind = params.allowedKinds[0];
   if (params.roller === 'bear' && params.allowedKinds.includes('kraft')) {
     defaultKind = 'kraft';
@@ -313,6 +409,8 @@ export function createTest(params: {
     title: params.title,
     description: params.description,
     roller: params.roller,
+    rollerPlayerId: params.rollerPlayerId,
+    allowPlayerSwitch: params.allowPlayerSwitch,
     allowedKinds: params.allowedKinds,
     chosenKind: defaultKind,
     difficulty: params.difficulty,
@@ -335,7 +433,6 @@ export function canCharacterRerollTest(state: GameState, test: ActiveTest): bool
   return false;
 }
 
-/** Apply damage (offering Schutzamulett if the character owns one!) */
 export function triggerDamage(
   state: GameState,
   charId: CharacterId,
@@ -378,7 +475,6 @@ export function applyHeartLossDirectly(
   };
   next = addLog(next, `${ch.name} verliert 1 Lebensherz (${reason}).`, 'bad');
 
-  // Check if BOTH characters are at 0 hearts simultaneously
   const otherId: CharacterId = charId === 'bear' ? 'hare' : 'bear';
   if (newHearts === 0 && next.characters[otherId].hearts === 0) {
     next = {
@@ -388,12 +484,11 @@ export function applyHeartLossDirectly(
     };
     return addLog(
       next,
-      'Beide Abenteurer haben gleichzeitig alle Herzen verloren – die Schattenhexe triumphiert!',
+      'Beide Teams haben gleichzeitig alle Herzen verloren – die Schattenhexe triumphiert!',
       'witch'
     );
   }
 
-  // KO rule: at 0 hearts -> immediately return to Zuhause, restore 2 hearts, lose next turn, lose 1 coin if available
   if (newHearts === 0) {
     const lostCoin = next.characters[charId].coins > 0 ? 1 : 0;
     next = {
@@ -424,7 +519,6 @@ export function triggerWitchAdvance(
   reason: 'round_end' | 'rabe',
   nextPhase: TurnPhase
 ): GameState {
-  // Check if EITHER bear or hare owns Mondlaterne
   const hasLantern =
     state.characters.bear.items.includes('mondlaterne') ||
     state.characters.hare.items.includes('mondlaterne');
@@ -477,12 +571,32 @@ export function advanceWitchDirectly(
   return finishPromptOrAdvance(next, nextPhase);
 }
 
+function pickNextPlayerForTeam(
+  state: GameState,
+  team: CharacterId
+): { player: PlayerState; nextIndex: number } {
+  const members = getTeamPlayers(state, team);
+  if (members.length === 0) return { player: state.players[0], nextIndex: 0 };
+  const idx = state.teamTurnIndex[team] % members.length;
+  return {
+    player: members[idx],
+    nextIndex: (idx + 1) % members.length,
+  };
+}
+
 export function startNextRound(state: GameState): GameState {
   const nextRound = state.round + 1;
+  const bearNextIdx = (state.teamTurnIndex.bear + 1) % Math.max(1, getTeamPlayers(state, 'bear').length);
+  const hareNextIdx = (state.teamTurnIndex.hare + 1) % Math.max(1, getTeamPlayers(state, 'hare').length);
+  const bearMembers = getTeamPlayers(state, 'bear');
+  const bearPlayer = bearMembers[bearNextIdx] || state.players[0];
+
   let next: GameState = {
     ...state,
     round: nextRound,
     activeCharacter: 'bear',
+    activePlayerId: bearPlayer.id,
+    teamTurnIndex: { bear: bearNextIdx, hare: hareNextIdx },
     phase: 'roll_move',
     moveRollRaw: null,
     moveRollTotal: null,
@@ -496,7 +610,7 @@ export function startNextRound(state: GameState): GameState {
       hare: { ...state.characters.hare, rerollUsedThisRound: false },
     },
   };
-  next = addLog(next, `--- Runde ${nextRound} beginnt ---`, 'magic');
+  next = addLog(next, `--- Runde ${nextRound} beginnt (${bearPlayer.name} · Der Bär) ---`, 'magic');
   return checkSkipAndPrepareTurn(next);
 }
 
@@ -533,9 +647,11 @@ export function checkSkipAndPrepareTurn(state: GameState): GameState {
 export function endCurrentCharacterTurn(state: GameState): GameState {
   if (state.outcome !== 'playing') return state;
   if (state.activeCharacter === 'bear') {
+    const picked = pickNextPlayerForTeam(state, 'hare');
     const next: GameState = {
       ...state,
       activeCharacter: 'hare',
+      activePlayerId: picked.player.id,
       phase: 'roll_move',
       moveRollRaw: null,
       moveRollTotal: null,
@@ -545,9 +661,10 @@ export function endCurrentCharacterTurn(state: GameState): GameState {
       prompt: null,
       afterPromptPhase: null,
     };
-    return checkSkipAndPrepareTurn(addLog(next, 'Der Hase ist am Zug.', 'info'));
+    return checkSkipAndPrepareTurn(
+      addLog(next, `${picked.player.name} (Der Hase) ist am Zug.`, 'info')
+    );
   }
-  // End of Hase's turn -> Schattenhexe advances!
   return triggerWitchAdvance(state, 'round_end', 'roll_move');
 }
 
@@ -564,10 +681,10 @@ export function finishPromptOrAdvance(state: GameState, targetPhase: TurnPhase):
   };
 }
 
-/** Roll movement dice for active character */
 export function rollMovement(state: GameState): GameState {
   const charId = state.activeCharacter;
   const ch = state.characters[charId];
+  const activePlayer = getPlayer(state, state.activePlayerId);
   const raw = rollD6();
   let effective = raw;
   const notes: string[] = [];
@@ -592,24 +709,27 @@ export function rollMovement(state: GameState): GameState {
         ...ch,
         fogDebuff: false,
         compassBonus: false,
-        rolledSix: ch.rolledSix || raw === 6,
       },
     },
   };
+
+  if (raw === 6) {
+    next = updatePlayer(next, activePlayer.id, (p) => ({ ...p, rolledSix: true }));
+  }
 
   next.moveOptions = computeMoveOptions(next, charId, effective, true);
   const noteStr = notes.length ? ` (${notes.join(', ')})` : '';
   return addLog(
     next,
-    `${ch.name} würfelt eine ${raw} für die Bewegung${noteStr} → bis zu ${effective} Felder.`,
+    `${activePlayer.name} (${ch.name}) würfelt eine ${raw} für die Bewegung${noteStr} → bis zu ${effective} Felder.`,
     'info'
   );
 }
 
-/** Reroll movement dice using Zauberfeder */
 export function rerollMovementWithFeather(state: GameState): GameState {
   const charId = state.activeCharacter;
   const ch = state.characters[charId];
+  const activePlayer = getPlayer(state, state.activePlayerId);
   if (!ch.items.includes('zauberfeder') || state.phase !== 'select_move') return state;
   const raw = rollD6();
   const nextItems = ch.items.filter((it) => it !== 'zauberfeder');
@@ -622,25 +742,27 @@ export function rerollMovementWithFeather(state: GameState): GameState {
       [charId]: {
         ...ch,
         items: nextItems,
-        rolledSix: ch.rolledSix || raw === 6,
       },
     },
   };
+  if (raw === 6) {
+    next = updatePlayer(next, activePlayer.id, (p) => ({ ...p, rolledSix: true }));
+  }
   next.moveOptions = computeMoveOptions(next, charId, raw, true);
   return addLog(
     next,
-    `${ch.name} setzt die Zauberfeder ein und würfelt neu: ${raw}!`,
+    `${activePlayer.name} (${ch.name}) setzt die Zauberfeder ein und würfelt neu: ${raw}!`,
     'magic'
   );
 }
 
-/** Execute chosen destination move on the board */
 export function executeMove(state: GameState, targetNodeId: NodeId): GameState {
   const option = state.moveOptions.find((m) => m.nodeId === targetNodeId);
   if (!option) return state;
 
   const charId = state.activeCharacter;
   const ch = state.characters[charId];
+  const activePlayer = getPlayer(state, state.activePlayerId);
   const stayedPut = option.steps === 0;
   const isBonusMove = state.phase === 'bonus_move';
   const nextPhaseAfterField: TurnPhase = isBonusMove
@@ -649,21 +771,25 @@ export function executeMove(state: GameState, targetNodeId: NodeId): GameState {
 
   const newBroken = Array.from(new Set([...state.brokenLogs, ...option.breaksLogs]));
   const destNode = BOARD_NODES[targetNodeId];
-  const regionsVisited = ch.regionsVisited.includes(destNode.region)
-    ? ch.regionsVisited
-    : [...ch.regionsVisited, destNode.region];
+
+  // Credit visited region to all members of the active team
+  const updatedPlayers = state.players.map((p) => {
+    if (p.team !== charId) return p;
+    if (p.regionsVisited.includes(destNode.region)) return p;
+    return { ...p, regionsVisited: [...p.regionsVisited, destNode.region] };
+  });
 
   let next: GameState = {
     ...state,
     brokenLogs: newBroken,
     moveOptions: [],
     bonusMoveLabel: null,
+    players: updatedPlayers,
     characters: {
       ...state.characters,
       [charId]: {
         ...ch,
         position: targetNodeId,
-        regionsVisited,
       },
     },
   };
@@ -679,7 +805,7 @@ export function executeMove(state: GameState, targetNodeId: NodeId): GameState {
   if (stayedPut) {
     next = addLog(
       next,
-      `${ch.name} bleibt auf ${destNode.label} stehen (Zielfeld wird nicht erneut ausgelöst).`,
+      `${activePlayer.name} (${ch.name}) bleibt auf ${destNode.label} stehen (Zielfeld wird nicht erneut ausgelöst).`,
       'info'
     );
     return finishPromptOrAdvance(next, nextPhaseAfterField);
@@ -687,15 +813,13 @@ export function executeMove(state: GameState, targetNodeId: NodeId): GameState {
 
   next = addLog(
     next,
-    `${ch.name} zieht ${option.steps} ${option.steps === 1 ? 'Feld' : 'Felder'}${option.usedShortcut ? ' über eine Abkürzung' : ''} auf ${destNode.label}.`,
+    `${activePlayer.name} (${ch.name}) zieht ${option.steps} ${option.steps === 1 ? 'Feld' : 'Felder'}${option.usedShortcut ? ' über eine Abkürzung' : ''} auf ${destNode.label}.`,
     'info'
   );
 
-  // Trigger destination field!
   return resolveDestinationField(next, charId, targetNodeId, nextPhaseAfterField);
 }
 
-/** Resolve the symbol of a landed-on board field */
 export function resolveDestinationField(
   state: GameState,
   charId: CharacterId,
@@ -704,6 +828,7 @@ export function resolveDestinationField(
 ): GameState {
   const node = BOARD_NODES[nodeId];
   const ch = state.characters[charId];
+  const activePlayer = getPlayer(state, state.activePlayerId);
 
   switch (node.type) {
     case 'zuhause':
@@ -745,7 +870,7 @@ export function resolveDestinationField(
       return {
         ...state,
         phase: 'resolve_field',
-        prompt: { type: 'zaubertrank', characterId: charId },
+        prompt: { type: 'zaubertrank', characterId: charId, playerId: activePlayer.id },
         afterPromptPhase: nextPhase,
       };
 
@@ -754,8 +879,9 @@ export function resolveDestinationField(
         source: 'schattengefahr',
         title: 'Schattengefahr!',
         description:
-          'Bestehe einen Kraft- oder Geschicklichkeitstest gegen 6. Bei Misserfolg verlierst du 1 Lebensherz.',
+          'Bestehe einen Kraft- oder Geschicklichkeitstest gegen 6. Bei Misserfolg verliert eure Figur 1 Lebensherz.',
         roller: charId,
+        rollerPlayerId: activePlayer.id,
         allowedKinds: ['kraft', 'geschick'],
         difficulty: 6,
         state,
@@ -781,9 +907,9 @@ export function resolveDestinationField(
       const test = createTest({
         source: 'kristall',
         title: `Mondkristall auf Feld ${fieldKey}!`,
-        description:
-          'Bestehe eine Prüfung gegen 6, um den Mondkristall ins Herz des Waldes zu bringen (+2 Sterne)!',
+        description: `Bestehe eine Prüfung gegen 6, um den Mondkristall ins Herz des Waldes zu bringen (+2 persönliche Sterne für ${activePlayer.name})!`,
         roller: charId,
+        rollerPlayerId: activePlayer.id,
         allowedKinds: ['kraft', 'geschick'],
         difficulty: 6,
         meta: { fieldKey },
@@ -799,9 +925,9 @@ export function resolveDestinationField(
 
     case 'ereignis': {
       const drawn = drawEventCard(state);
-      let next = addLog(
+      const next = addLog(
         drawn.state,
-        `${ch.name} zieht die Ereigniskarte „${drawn.card.title}“.`,
+        `${activePlayer.name} (${ch.name}) zieht die Ereigniskarte „${drawn.card.title}“.`,
         'magic'
       );
       return {
@@ -815,7 +941,7 @@ export function resolveDestinationField(
     case 'herz_des_waldes': {
       const next = addLog(
         state,
-        `${ch.name} betritt das Herz des Waldes! Wähle eine Final-Prüfung als Aktion.`,
+        `${ch.name} betritt das Herz des Waldes! Wählt eine Final-Prüfung als Aktion.`,
         'magic'
       );
       return finishPromptOrAdvance(next, nextPhase);
@@ -823,15 +949,22 @@ export function resolveDestinationField(
   }
 }
 
-/** Begin resolving an already-revealed Event Card */
-export function startEventCardResolution(state: GameState, card: EventCard): GameState {
+export function startEventCardResolution(
+  state: GameState,
+  card: EventCard,
+  fromExploreAction = false
+): GameState {
   const charId = state.activeCharacter;
   const ch = state.characters[charId];
+  const activePlayer = getPlayer(state, state.activePlayerId);
   const nextPhase = state.afterPromptPhase || 'choose_action';
+  const allowTakeover =
+    state.playMode !== 'solo' &&
+    state.players.length > 1 &&
+    (fromExploreAction || card.category === 'riddle' || card.category === 'creature');
 
   switch (card.id) {
     case 'ev_02': {
-      // Das Licht der Feen: +1 Herz
       const healed = ch.hearts < ch.maxHearts;
       let next: GameState = {
         ...state,
@@ -851,7 +984,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_03': {
-      // Die versteckten Truhen: +2 Waldmünzen
       let next: GameState = {
         ...state,
         characters: {
@@ -864,20 +996,12 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_04': {
-      // Der Feenstaub: +1 Stern
-      let next: GameState = {
-        ...state,
-        characters: {
-          ...state.characters,
-          [charId]: { ...ch, stars: ch.stars + 1 },
-        },
-      };
-      next = addLog(next, `Der Feenstaub verleiht ${ch.name} 1 Stern!`, 'good');
+      let next = updatePlayer(state, activePlayer.id, (p) => ({ ...p, stars: p.stars + 1 }));
+      next = addLog(next, `Der Feenstaub verleiht ${activePlayer.name} 1 Stern!`, 'good');
       return finishPromptOrAdvance(next, nextPhase);
     }
 
     case 'ev_05': {
-      // Der Geheime Pfad: Sofort bis zu 3 Felder weiter
       const options = computeMoveOptions(state, charId, 3, true);
       const next = addLog(
         state,
@@ -894,7 +1018,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_06': {
-      // Der Lichtblick: Schattenhexe -1 Feld
       const newShadow = Math.max(0, state.shadowPos - 1);
       const next = addLog(
         { ...state, shadowPos: newShadow },
@@ -905,7 +1028,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_07': {
-      // Die Waldfreunde: Biber entfernt beliebigen Baumstamm
       const intact = LOG_BARRIERS.filter((l) => !state.brokenLogs.includes(l.id));
       if (intact.length === 0) {
         const next = addLog(
@@ -915,27 +1037,19 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
         );
         return finishPromptOrAdvance(next, nextPhase);
       }
-      return {
-        ...state,
-        prompt: { type: 'event_beaver', card },
-      };
+      return { ...state, prompt: { type: 'event_beaver', card } };
     }
 
-    case 'ev_08': {
-      // Die Dornenfalle: -1 Herz, Bär darf mit Krafttest 5 abfangen
-      return {
-        ...state,
-        prompt: { type: 'event_dornenfalle', card, victim: charId },
-      };
-    }
+    case 'ev_08':
+      return { ...state, prompt: { type: 'event_dornenfalle', card, victim: charId } };
 
     case 'ev_09': {
-      // Die Schattenprüfung: Kraft oder Geschick gegen 6, fail -1 Herz
       const test = createTest({
         source: 'schattenpruefung',
         title: card.title,
         description: card.text,
         roller: charId,
+        rollerPlayerId: activePlayer.id,
         allowedKinds: ['kraft', 'geschick'],
         difficulty: 6,
         cardImage: card.image,
@@ -945,7 +1059,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_10': {
-      // Dichter Nebel: Nächster Zug höchstens 3
       let next: GameState = {
         ...state,
         characters: {
@@ -962,7 +1075,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_11': {
-      // Der Waldkobold: -1 Waldmünze, sonst -1 Herz
       if (ch.coins > 0) {
         let next: GameState = {
           ...state,
@@ -974,7 +1086,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
         next = addLog(next, `Der Waldkobold stiehlt ${ch.name} 1 Waldmünze!`, 'bad');
         return finishPromptOrAdvance(next, nextPhase);
       }
-      // Check other character's coins? Rule says "Gebt 1 Waldmünze ab. Wenn ihr keine habt, verliert ihr 1 Herz."
       const otherId: CharacterId = charId === 'bear' ? 'hare' : 'bear';
       if (state.characters[otherId].coins > 0) {
         let next: GameState = {
@@ -998,7 +1109,6 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_12': {
-      // Der Sturm: 2 Felder zurück, Zielfeld wird nicht ausgelöst
       let pos = ch.position;
       if (pos !== 'zuhause' && pos !== 'herz') {
         for (let i = 0; i < 2; i++) {
@@ -1021,10 +1131,8 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
       return finishPromptOrAdvance(next, nextPhase);
     }
 
-    case 'ev_13': {
-      // Der Schattenrabe: Schattenhexe sofort +1 Feld
+    case 'ev_13':
       return triggerWitchAdvance(state, 'rabe', nextPhase);
-    }
 
     case 'ev_14':
     case 'ev_15':
@@ -1032,21 +1140,46 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     case 'ev_17':
     case 'ev_18':
     case 'ev_19':
-      return { ...state, prompt: { type: 'event_riddle', card } };
+      return {
+        ...state,
+        prompt: {
+          type: 'event_riddle',
+          card,
+          responderPlayerId: activePlayer.id,
+          allowTakeover,
+        },
+      };
 
     case 'ev_20':
-      return { ...state, prompt: { type: 'event_fox', card } };
+      return {
+        ...state,
+        prompt: {
+          type: 'event_fox',
+          card,
+          responderPlayerId: activePlayer.id,
+          allowTakeover,
+        },
+      };
 
     case 'ev_21':
-      return { ...state, prompt: { type: 'event_owl', card } };
+      return {
+        ...state,
+        prompt: {
+          type: 'event_owl',
+          card,
+          responderPlayerId: activePlayer.id,
+          allowTakeover,
+        },
+      };
 
     case 'ev_22': {
-      // Der Waldtroll: Test gegen 6 -> +1 Stern
       const test = createTest({
         source: 'waldtroll',
         title: card.title,
         description: card.text,
         roller: charId,
+        rollerPlayerId: activePlayer.id,
+        allowPlayerSwitch: allowTakeover,
         allowedKinds: ['kraft', 'geschick'],
         difficulty: 6,
         cardImage: card.image,
@@ -1056,18 +1189,27 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_23':
-      return { ...state, prompt: { type: 'event_fairy', card } };
+      return {
+        ...state,
+        prompt: {
+          type: 'event_fairy',
+          card,
+          responderPlayerId: activePlayer.id,
+          allowTakeover,
+        },
+      };
 
     case 'ev_24':
       return { ...state, prompt: { type: 'event_dwarf', card } };
 
     case 'ev_25': {
-      // Der Traumdrache: Würfle 4+ -> +1 Stern
       const test = createTest({
         source: 'traumdrache',
         title: card.title,
         description: card.text,
         roller: charId,
+        rollerPlayerId: activePlayer.id,
+        allowPlayerSwitch: allowTakeover,
         allowedKinds: ['plain'],
         difficulty: 4,
         cardImage: card.image,
@@ -1077,20 +1219,16 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_26': {
-      // Der Giftpilz: -1 Stern
-      const lost = ch.stars > 0 ? 1 : 0;
-      let next: GameState = {
-        ...state,
-        characters: {
-          ...state.characters,
-          [charId]: { ...ch, stars: Math.max(0, ch.stars - 1) },
-        },
-      };
+      const lost = activePlayer.stars > 0 ? 1 : 0;
+      let next = updatePlayer(state, activePlayer.id, (p) => ({
+        ...p,
+        stars: Math.max(0, p.stars - 1),
+      }));
       next = addLog(
         next,
         lost
-          ? `Giftpilz! ${ch.name} verliert 1 Stern.`
-          : `Giftpilz! ${ch.name} hat 0 Sterne und verliert nichts.`,
+          ? `Giftpilz! ${activePlayer.name} verliert 1 Stern.`
+          : `Giftpilz! ${activePlayer.name} hat 0 Sterne und verliert nichts.`,
         'bad'
       );
       return finishPromptOrAdvance(next, nextPhase);
@@ -1115,12 +1253,13 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_30': {
-      // Der Hase: Geschicklichkeitstest gegen 5
       const test = createTest({
         source: 'event_hase',
         title: card.title,
         description: card.text,
         roller: charId,
+        rollerPlayerId: activePlayer.id,
+        allowPlayerSwitch: allowTakeover,
         allowedKinds: ['geschick'],
         difficulty: 5,
         cardImage: card.image,
@@ -1130,12 +1269,13 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
     }
 
     case 'ev_31': {
-      // Der Bär: Kräftetest gegen 5
       const test = createTest({
         source: 'event_baer',
         title: card.title,
         description: card.text,
         roller: charId,
+        rollerPlayerId: activePlayer.id,
+        allowPlayerSwitch: allowTakeover,
         allowedKinds: ['kraft'],
         difficulty: 5,
         cardImage: card.image,
@@ -1149,21 +1289,17 @@ export function startEventCardResolution(state: GameState, card: EventCard): Gam
   }
 }
 
-/** Roll the die for an ActiveTest */
 export function rollActiveTest(state: GameState, isReroll?: 'char' | 'feather'): GameState {
   if (state.prompt?.type !== 'test') return state;
   const test = state.prompt.test;
-  const roller = state.characters[test.roller];
+  const rollerChar = state.characters[test.roller];
+  const rollerPlayer = getPlayer(state, test.rollerPlayerId);
   const raw = rollD6();
   const bonus = getCharBonus(test.roller, test.chosenKind);
   const total = raw + bonus;
   const success = total >= test.difficulty;
 
-  let updatedChar: CharacterState = {
-    ...roller,
-    rolledSix: roller.rolledSix || raw === 6,
-  };
-
+  let updatedChar: CharacterState = { ...rollerChar };
   if (isReroll === 'char') {
     updatedChar = { ...updatedChar, rerollUsedThisRound: true };
   } else if (isReroll === 'feather') {
@@ -1180,6 +1316,10 @@ export function rollActiveTest(state: GameState, isReroll?: 'char' | 'feather'):
       [test.roller]: updatedChar,
     },
   };
+
+  if (raw === 6) {
+    next = updatePlayer(next, rollerPlayer.id, (p) => ({ ...p, rolledSix: true }));
+  }
 
   const canCharReroll = !success && canCharacterRerollTest(next, test);
   const canFeather = !success && updatedChar.items.includes('zauberfeder');
@@ -1208,21 +1348,19 @@ export function rollActiveTest(state: GameState, isReroll?: 'char' | 'feather'):
         : '';
   return addLog(
     next,
-    `${roller.name} würfelt für „${test.title}“${rerollLabel}: ${raw}${bonus ? ` + ${bonus}` : ''} = ${total} gegen ${test.difficulty} → ${success ? 'Bestanden!' : 'Fehlgeschlagen!'}`,
+    `${rollerPlayer.name} (${rollerChar.name}) würfelt für „${test.title}“${rerollLabel}: ${raw}${bonus ? ` + ${bonus}` : ''} = ${total} gegen ${test.difficulty} → ${success ? 'Bestanden!' : 'Fehlgeschlagen!'}`,
     success ? 'good' : 'bad'
   );
 }
 
-/** Finalize an ActiveTest after player confirms result */
 export function confirmActiveTest(state: GameState): GameState {
   if (state.prompt?.type !== 'test' || !state.prompt.test.resolved) return state;
   const test = state.prompt.test;
   const nextPhase = state.afterPromptPhase || 'choose_action';
   const rollerId = test.roller;
-  const roller = state.characters[rollerId];
+  const rollerPlayer = getPlayer(state, test.rollerPlayerId);
   const success = Boolean(test.success);
 
-  // Track general test stats
   let next = state;
   if (success) {
     const isDangerTest = [
@@ -1235,17 +1373,11 @@ export function confirmActiveTest(state: GameState): GameState {
       'finale_wurzeln',
       'finale_zauber',
     ].includes(test.source);
-    next = {
-      ...next,
-      characters: {
-        ...next.characters,
-        [rollerId]: {
-          ...roller,
-          testsPassed: roller.testsPassed + 1,
-          dangerTestsPassed: roller.dangerTestsPassed + (isDangerTest ? 1 : 0),
-        },
-      },
-    };
+    next = updatePlayer(next, rollerPlayer.id, (p) => ({
+      ...p,
+      testsPassed: p.testsPassed + 1,
+      dangerTestsPassed: p.dangerTestsPassed + (isDangerTest ? 1 : 0),
+    }));
   }
 
   switch (test.source) {
@@ -1261,18 +1393,20 @@ export function confirmActiveTest(state: GameState): GameState {
             },
           },
         };
-        next = addLog(next, `Suchen erfolgreich! ${roller.name} findet 1 Waldmünze.`, 'good');
+        next = addLog(
+          next,
+          `Suchen erfolgreich! ${rollerPlayer.name} findet 1 Waldmünze für ${next.characters[rollerId].name}.`,
+          'good'
+        );
       } else {
-        next = addLog(next, `${roller.name} findet beim Suchen leider nichts.`, 'info');
+        next = addLog(next, `${rollerPlayer.name} findet beim Suchen leider nichts.`, 'info');
       }
       return endCurrentCharacterTurn(next);
     }
 
     case 'schattengefahr':
     case 'schattenpruefung': {
-      if (success) {
-        return finishPromptOrAdvance(next, nextPhase);
-      }
+      if (success) return finishPromptOrAdvance(next, nextPhase);
       return triggerDamage(next, rollerId, test.title, nextPhase);
     }
 
@@ -1291,19 +1425,19 @@ export function confirmActiveTest(state: GameState): GameState {
         next = {
           ...next,
           crystalsOnBoard: { ...next.crystalsOnBoard, [fieldKey]: false },
-          crystalsCollectedOrder: [...next.crystalsCollectedOrder, { field: fieldKey, by: rollerId }],
-          characters: {
-            ...next.characters,
-            [rollerId]: {
-              ...next.characters[rollerId],
-              stars: next.characters[rollerId].stars + 2,
-              crystalsCollected: next.characters[rollerId].crystalsCollected + 1,
-            },
-          },
+          crystalsCollectedOrder: [
+            ...next.crystalsCollectedOrder,
+            { field: fieldKey, by: rollerId, playerId: rollerPlayer.id },
+          ],
         };
+        next = updatePlayer(next, rollerPlayer.id, (p) => ({
+          ...p,
+          stars: p.stars + 2,
+          crystalsCollected: p.crystalsCollected + 1,
+        }));
         next = addLog(
           next,
-          `Mondkristall auf Feld ${fieldKey} geborgen! Er leuchtet nun im Herz des Waldes (+2 Sterne für ${roller.name}).`,
+          `Mondkristall auf Feld ${fieldKey} geborgen! +2 persönliche Sterne für ${rollerPlayer.name}.`,
           'magic'
         );
         if (allCrystalsCollected(next)) {
@@ -1326,17 +1460,8 @@ export function confirmActiveTest(state: GameState): GameState {
     case 'waldtroll':
     case 'traumdrache': {
       if (success) {
-        next = {
-          ...next,
-          characters: {
-            ...next.characters,
-            [rollerId]: {
-              ...next.characters[rollerId],
-              stars: next.characters[rollerId].stars + 1,
-            },
-          },
-        };
-        next = addLog(next, `${roller.name} erhält 1 Stern von „${test.title}“!`, 'good');
+        next = updatePlayer(next, rollerPlayer.id, (p) => ({ ...p, stars: p.stars + 1 }));
+        next = addLog(next, `${rollerPlayer.name} erhält 1 Stern von „${test.title}“!`, 'good');
       }
       return finishPromptOrAdvance(next, nextPhase);
     }
@@ -1347,7 +1472,12 @@ export function confirmActiveTest(state: GameState): GameState {
         const card = EVENT_CARDS_BY_ID[test.source === 'event_hase' ? 'ev_30' : 'ev_31'];
         return {
           ...next,
-          prompt: { type: 'event_reward_choice', card, characterId: rollerId },
+          prompt: {
+            type: 'event_reward_choice',
+            card,
+            characterId: rollerId,
+            playerId: rollerPlayer.id,
+          },
         };
       }
       return triggerDamage(next, rollerId, test.title, nextPhase);
@@ -1372,10 +1502,9 @@ export function confirmActiveTest(state: GameState): GameState {
         };
         next = addLog(
           next,
-          `Final-Prüfung „${test.title}“ von ${roller.name} BESTANDEN!`,
+          `Final-Prüfung „${test.title}“ von ${rollerPlayer.name} (${next.characters[rollerId].name}) BESTANDEN!`,
           'magic'
         );
-        // Check Victory!
         if (next.finale.wurzeln && next.finale.zauber && next.finale.kristalle) {
           next = {
             ...next,
@@ -1391,14 +1520,12 @@ export function confirmActiveTest(state: GameState): GameState {
         }
         return endCurrentCharacterTurn(next);
       } else {
-        // Fail finale trial -> active figure loses 1 heart
         return triggerDamage(next, rollerId, `Final-Prüfung: ${test.title}`, 'choose_action');
       }
     }
   }
 }
 
-/** Check if a character is allowed to attempt a specific Finale trial (ensuring each figure passes >=1 trial) */
 export function canAttemptFinaleTrial(
   state: GameState,
   charId: CharacterId,
@@ -1427,7 +1554,6 @@ export function canAttemptFinaleTrial(
   return { allowed: true };
 }
 
-/** Spend 3 shared coins for Finale trial 3 (preferring active char first, then partner) */
 export function spendSharedCoins(state: GameState, amount: number, primary: CharacterId): GameState {
   const secondary: CharacterId = primary === 'bear' ? 'hare' : 'bear';
   let rem = amount;
@@ -1448,7 +1574,6 @@ export function spendSharedCoins(state: GameState, amount: number, primary: Char
   };
 }
 
-/** Use an anytime Wald-Gegenstandskarte (Heiltrank, Goldener Kompass, Zauberpilz) */
 export function useItemAnytime(state: GameState, charId: CharacterId, itemId: ItemId): GameState {
   const ch = state.characters[charId];
   if (!ch.items.includes(itemId)) return state;
@@ -1457,7 +1582,7 @@ export function useItemAnytime(state: GameState, charId: CharacterId, itemId: It
 
   if (itemId === 'heiltrank') {
     if (ch.hearts >= ch.maxHearts) return state;
-    let next: GameState = {
+    const next: GameState = {
       ...state,
       characters: {
         ...state.characters,
@@ -1473,7 +1598,7 @@ export function useItemAnytime(state: GameState, charId: CharacterId, itemId: It
 
   if (itemId === 'kompass') {
     if (ch.compassBonus) return state;
-    let next: GameState = {
+    const next: GameState = {
       ...state,
       characters: {
         ...state.characters,
@@ -1524,16 +1649,17 @@ export function useItemAnytime(state: GameState, charId: CharacterId, itemId: It
   return state;
 }
 
-/** Buy (or claim free via Der Einkäufer) an item from the Waldhändler */
 export function buyShopItem(
   state: GameState,
   buyer: CharacterId,
+  buyerPlayerId: string,
   itemId: ItemId,
   freeMode: boolean
 ): GameState {
   if (!state.shopAvailable.includes(itemId)) return state;
   const item = ITEM_CARDS[itemId];
   const ch = state.characters[buyer];
+  const buyerPlayer = getPlayer(state, buyerPlayerId);
   if (!freeMode && ch.coins < item.cost) return state;
 
   let next: GameState = {
@@ -1545,20 +1671,24 @@ export function buyShopItem(
         ...ch,
         coins: freeMode ? ch.coins : ch.coins - item.cost,
         items: [...ch.items, itemId],
-        itemsBought: freeMode ? ch.itemsBought : ch.itemsBought + 1,
-        coinsSpentOnHelpOrItems: freeMode
-          ? ch.coinsSpentOnHelpOrItems
-          : ch.coinsSpentOnHelpOrItems + item.cost,
       },
     },
     prompt: null,
   };
 
+  if (!freeMode) {
+    next = updatePlayer(next, buyerPlayerId, (p) => ({
+      ...p,
+      itemsBought: p.itemsBought + 1,
+      coinsSpentOnHelpOrItems: p.coinsSpentOnHelpOrItems + item.cost,
+    }));
+  }
+
   next = addLog(
     next,
     freeMode
-      ? `${ch.name} erhält „${item.name}“ gratis vom Waldhändler!`
-      : `${ch.name} kauft „${item.name}“ für ${item.cost} Waldmünzen beim Waldhändler.`,
+      ? `${buyerPlayer.name} (${ch.name}) erhält „${item.name}“ gratis vom Waldhändler!`
+      : `${buyerPlayer.name} (${ch.name}) kauft „${item.name}“ für ${item.cost} Waldmünzen beim Waldhändler.`,
     'good'
   );
 
@@ -1568,27 +1698,33 @@ export function buyShopItem(
   return endCurrentCharacterTurn(next);
 }
 
-export function getSoloRank(totalStars: number): { title: string; subtitle: string } {
-  if (totalStars >= 14) {
-    return {
-      title: 'Legendärer Hüter des Zauberwaldes',
-      subtitle: 'Die Sterne des Zauberwaldes besingen euren Ruhm für alle Ewigkeit!',
-    };
+/** Check whether a local online player is allowed to interact with the current state */
+export function canLocalPlayerAct(state: GameState, localPlayerId: string | null): boolean {
+  if (state.playMode !== 'online' || !localPlayerId) return true;
+  if (state.outcome !== 'playing') return false;
+  const localPlayer = state.players.find((p) => p.id === localPlayerId);
+  if (!localPlayer) return false;
+
+  const p = state.prompt;
+  if (p) {
+    if (p.type === 'damage_confirm') return localPlayer.team === p.characterId;
+    if (p.type === 'witch_advance_confirm') {
+      return state.characters[localPlayer.team].items.includes('mondlaterne');
+    }
+    if (p.type === 'event_dornenfalle') {
+      return localPlayer.team === p.victim || localPlayer.team === 'bear';
+    }
+    if (p.type === 'event_riddle' || p.type === 'event_fox' || p.type === 'event_owl' || p.type === 'event_fairy') {
+      return p.responderPlayerId === localPlayerId || p.allowTakeover;
+    }
+    if (p.type === 'test') {
+      return (
+        p.test.rollerPlayerId === localPlayerId ||
+        localPlayer.team === p.test.roller ||
+        Boolean(p.test.allowPlayerSwitch)
+      );
+    }
   }
-  if (totalStars >= 10) {
-    return {
-      title: 'Hüter des Zauberwaldes',
-      subtitle: 'Meisterhaft gespielt – Bär und Hase sind unaufhaltsam!',
-    };
-  }
-  if (totalStars >= 6) {
-    return {
-      title: 'Kristallwächter des Waldes',
-      subtitle: 'Starkes Abenteuer! Das Herz des Waldes strahlt wieder hell.',
-    };
-  }
-  return {
-    title: 'Mutiger Waldwanderer',
-    subtitle: 'Der Wald ist gerettet! Schaffst du beim nächsten Mal noch mehr Sterne?',
-  };
+
+  return localPlayer.team === state.activeCharacter;
 }

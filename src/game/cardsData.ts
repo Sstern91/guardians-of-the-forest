@@ -1,4 +1,4 @@
-import { CharacterId, EventCard, GameState, ItemCard, ItemId, SecretGoal } from './types';
+import { EventCard, GameState, ItemCard, ItemId, SecretGoal } from './types';
 
 export const ITEM_CARDS: Record<ItemId, ItemCard> = {
   heiltrank: {
@@ -428,13 +428,15 @@ export const SECRET_GOALS_BY_ID: Record<string, SecretGoal> = Object.fromEntries
   SECRET_GOALS.map((g) => [g.id, g])
 );
 
-export function evaluateSecretGoal(
+export function evaluatePlayerSecretGoal(
   state: GameState,
-  charId: CharacterId
+  playerId: string
 ): { fulfilled: boolean; progressText: string } {
-  const ch = state.characters[charId];
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) return { fulfilled: false, progressText: '' };
+  const teamChar = state.characters[player.team];
   const totalCoins = state.characters.bear.coins + state.characters.hare.coins;
-  switch (ch.secretGoalId) {
+  switch (player.secretGoalId) {
     case 'goal_muenzensammler':
       return {
         fulfilled: totalCoins >= 4,
@@ -442,42 +444,42 @@ export function evaluateSecretGoal(
       };
     case 'goal_bestimmungsprofi':
       return {
-        fulfilled: ch.treesIdentified >= 2,
-        progressText: `${ch.treesIdentified} / 2 Baumarten bestimmt`,
+        fulfilled: player.treesIdentified >= 2,
+        progressText: `${player.treesIdentified} / 2 Baumarten bestimmt`,
       };
     case 'goal_guter_freund':
       return {
-        fulfilled: ch.helpActionsUsed >= 2,
-        progressText: `${ch.helpActionsUsed} / 2-mal geholfen`,
+        fulfilled: player.helpActionsUsed >= 2,
+        progressText: `${player.helpActionsUsed} / 2-mal geholfen`,
       };
     case 'goal_schattenjaeger':
       return {
-        fulfilled: ch.dangerTestsPassed >= 2,
-        progressText: `${ch.dangerTestsPassed} / 2 Gefahrenprüfungen bestanden`,
+        fulfilled: player.dangerTestsPassed >= 2,
+        progressText: `${player.dangerTestsPassed} / 2 Gefahrenprüfungen bestanden`,
       };
     case 'goal_pfadfinder':
       return {
-        fulfilled: ch.regionsVisited.length >= 3,
-        progressText: `${ch.regionsVisited.length} / 3 Regionen betreten`,
+        fulfilled: player.regionsVisited.length >= 3,
+        progressText: `${player.regionsVisited.length} / 3 Regionen betreten`,
       };
     case 'goal_amor':
       return {
-        fulfilled: ch.hearts >= 2,
-        progressText: `${ch.hearts} / 2 Lebensherzen`,
+        fulfilled: teamChar.hearts >= 2,
+        progressText: `${teamChar.hearts} / 2 Lebensherzen (${teamChar.name})`,
       };
     case 'goal_haendler':
       return {
-        fulfilled: ch.itemsBought >= 2,
-        progressText: `${ch.itemsBought} / 2 Gegenstände gekauft`,
+        fulfilled: player.itemsBought >= 2,
+        progressText: `${player.itemsBought} / 2 Gegenstände gekauft`,
       };
     case 'goal_kristallwaechter':
       return {
-        fulfilled: ch.crystalsCollected >= 1,
-        progressText: `${ch.crystalsCollected} / 1 Kristallprüfung bestanden`,
+        fulfilled: player.crystalsCollected >= 1,
+        progressText: `${player.crystalsCollected} / 1 Kristallprüfung bestanden`,
       };
     case 'goal_entdecker': {
-      const hasDrachen = ch.regionsVisited.includes('drachenberg');
-      const hasMoor = ch.regionsVisited.includes('schattenmoor');
+      const hasDrachen = player.regionsVisited.includes('drachenberg');
+      const hasMoor = player.regionsVisited.includes('schattenmoor');
       return {
         fulfilled: hasDrachen && hasMoor,
         progressText: `Drachenberg: ${hasDrachen ? '✓' : '✗'} · Schattenmoor: ${hasMoor ? '✓' : '✗'}`,
@@ -485,18 +487,18 @@ export function evaluateSecretGoal(
     }
     case 'goal_goennibert':
       return {
-        fulfilled: ch.coinsSpentOnHelpOrItems >= 2,
-        progressText: `${ch.coinsSpentOnHelpOrItems} / 2 Waldmünzen ausgegeben`,
+        fulfilled: player.coinsSpentOnHelpOrItems >= 2,
+        progressText: `${player.coinsSpentOnHelpOrItems} / 2 Waldmünzen ausgegeben`,
       };
     case 'goal_waldkenner':
       return {
-        fulfilled: ch.treesIdentified >= 1 && ch.testsPassed >= 1,
-        progressText: `Bäume: ${ch.treesIdentified}/1 · Prüfungen: ${ch.testsPassed}/1`,
+        fulfilled: player.treesIdentified >= 1 && player.testsPassed >= 1,
+        progressText: `Bäume: ${player.treesIdentified}/1 · Prüfungen: ${player.testsPassed}/1`,
       };
     case 'goal_glueckspilz':
       return {
-        fulfilled: ch.rolledSix,
-        progressText: ch.rolledSix ? '6 gewürfelt ✓' : 'Noch keine 6 gewürfelt',
+        fulfilled: player.rolledSix,
+        progressText: player.rolledSix ? '6 gewürfelt ✓' : 'Noch keine 6 gewürfelt',
       };
     default:
       return { fulfilled: false, progressText: '' };

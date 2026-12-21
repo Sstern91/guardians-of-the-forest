@@ -1,30 +1,49 @@
 import React from 'react';
-import { Coins, Eye, Heart, Shield, Sparkles, Star } from 'lucide-react';
+import { Coins, Eye, Heart, Lock, Shield, Sparkles, Star } from 'lucide-react';
 import { BOARD_NODES, REGION_NAMES } from '../game/boardData';
-import { evaluateSecretGoal, ITEM_CARDS, SECRET_GOALS_BY_ID } from '../game/cardsData';
+import { evaluatePlayerSecretGoal, ITEM_CARDS, SECRET_GOALS_BY_ID } from '../game/cardsData';
+import { getTeamPlayers } from '../game/engine';
 import { CharacterId, GameState, ItemId } from '../game/types';
 
 interface CharacterPanelProps {
   state: GameState;
+  localPlayerId: string | null;
+  canAct: boolean;
   onUseItem: (charId: CharacterId, itemId: ItemId) => void;
-  onPeekSecret: (charId: CharacterId) => void;
+  onSelectTeamPlayer: (playerId: string) => void;
+  onPeekSecret: (playerId: string) => void;
   onInspectCard: (image: string, title: string, desc: string) => void;
 }
 
 export const CharacterPanel: React.FC<CharacterPanelProps> = ({
   state,
+  localPlayerId,
+  canAct,
   onUseItem,
+  onSelectTeamPlayer,
   onPeekSecret,
   onInspectCard,
 }) => {
-  const renderCard = (charId: CharacterId) => {
+  const isSolo = state.playMode === 'solo';
+  const localPlayer =
+    state.playMode === 'online' && localPlayerId
+      ? state.players.find((p) => p.id === localPlayerId) || null
+      : null;
+
+  const renderTeamCard = (charId: CharacterId) => {
     const ch = state.characters[charId];
+    const teamPlayers = getTeamPlayers(state, charId);
+    const soloPlayer = teamPlayers[0];
     const isActive = state.activeCharacter === charId && state.outcome === 'playing';
     const node = BOARD_NODES[ch.position];
-    const goal = SECRET_GOALS_BY_ID[ch.secretGoalId];
-    const goalEval = evaluateSecretGoal(state, charId);
 
-    const canUseAnytime = !state.prompt && state.outcome === 'playing';
+    const canUseAnytime =
+      !state.prompt &&
+      state.outcome === 'playing' &&
+      (state.playMode !== 'online' || localPlayer?.team === charId);
+
+    const soloGoal = isSolo && soloPlayer ? SECRET_GOALS_BY_ID[soloPlayer.secretGoalId] : null;
+    const soloGoalEval = isSolo && soloPlayer ? evaluatePlayerSecretGoal(state, soloPlayer.id) : null;
 
     return (
       <div
@@ -50,7 +69,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           />
           <div className="char-title-row">
             <h4>
-              {ch.name}
+              {isSolo ? ch.name : `Team ${charId === 'bear' ? 'Bär' : 'Hase'}`}
               {isActive && <span className="active-tag">AM ZUG</span>}
             </h4>
             <div className="char-meta">
@@ -78,14 +97,71 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
             >
               <Coins size={15} /> {ch.coins}
             </span>
-            <span
-              style={{ color: '#fef08a', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              title="Gesammelte Sterne"
-            >
-              <Star size={15} fill="#facc15" /> {ch.stars}
-            </span>
+            {isSolo && soloPlayer && (
+              <span
+                style={{ color: '#fef08a', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                title="Gesammelte Sterne"
+              >
+                <Star size={15} fill="#facc15" /> {soloPlayer.stars}
+              </span>
+            )}
           </div>
         </div>
+
+        {/* Multiplayer Team Members */}
+        {!isSolo && (
+          <div className="mp-team-members">
+            {teamPlayers.map((p) => {
+              const isActing = isActive && state.activePlayerId === p.id;
+              const isMe = p.id === localPlayerId;
+              const canSwitchTo =
+                isActive &&
+                canAct &&
+                teamPlayers.length > 1 &&
+                !isActing &&
+                !state.prompt &&
+                (state.phase === 'roll_move' || state.phase === 'choose_action');
+              return (
+                <div key={p.id} className={`mp-member-pill ${isActing ? 'acting' : ''}`}>
+                  <span className="mp-member-left">
+                    <span className="mp-color-dot" style={{ background: p.color }} />
+                    <strong>
+                      {p.name}
+                      {isMe ? ' (Du)' : ''}
+                    </strong>
+                    {isActing && (
+                      <span className="mp-acting-dot" title="Handelt gerade">
+                        ●
+                      </span>
+                    )}
+                  </span>
+                  <span className="mp-member-right">
+                    <span
+                      style={{
+                        color: '#fef08a',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                      }}
+                    >
+                      <Star size={12} fill="#facc15" /> {p.stars}
+                    </span>
+                    {canSwitchTo && (
+                      <button
+                        type="button"
+                        className="mp-switch-btn"
+                        onClick={() => onSelectTeamPlayer(p.id)}
+                        title={`${p.name} übernimmt diesen Zug`}
+                      >
+                        Dran
+                      </button>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="ability-tags">
           <span className="mini-tag good">
@@ -94,7 +170,7 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           <span className={`mini-tag ${ch.rerollUsedThisRound ? '' : 'good'}`}>
             {ch.rerollUsedThisRound ? 'Wiederholung genutzt' : 'Wiederholung bereit'}
           </span>
-          {ch.compassBonus && <span className="mini-tag warn">🧭 Kompass +3 aktiv</span>}
+          {ch.compassBonus && <span className="mini-tag warn">🧭 Kompass +3</span>}
           {ch.fogDebuff && <span className="mini-tag bad">🌫️ Nebel (max. 3)</span>}
           {ch.skipNextTurn && <span className="mini-tag bad">💤 Setzt 1 Zug aus</span>}
         </div>
@@ -145,24 +221,92 @@ export const CharacterPanel: React.FC<CharacterPanelProps> = ({
           </div>
         )}
 
-        <div className="secret-goal-bar">
-          <span>
-            Geheimziel: <strong>{goal?.title}</strong>{' '}
-            {goalEval.fulfilled ? '✅' : `(${goalEval.progressText})`}
-          </span>
-          <button type="button" onClick={() => onPeekSecret(charId)}>
-            <Eye size={13} style={{ verticalAlign: 'middle', marginRight: 3 }} />
-            Karte
-          </button>
-        </div>
+        {/* Solo mode: direct Geheimziel bar inside each hero card */}
+        {isSolo && soloPlayer && soloGoal && soloGoalEval && (
+          <div className="secret-goal-bar">
+            <span>
+              Geheimziel: <strong>{soloGoal.title}</strong>{' '}
+              {soloGoalEval.fulfilled ? '✅' : `(${soloGoalEval.progressText})`}
+            </span>
+            <button type="button" onClick={() => onPeekSecret(soloPlayer.id)}>
+              <Eye size={13} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+              Karte
+            </button>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
     <>
-      {renderCard('bear')}
-      {renderCard('hare')}
+      {renderTeamCard('bear')}
+      {renderTeamCard('hare')}
+
+      {/* Multiplayer Private Secret Goal Box */}
+      {!isSolo && (
+        <div className="char-card mp-secret-panel">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 6,
+            }}
+          >
+            <strong
+              style={{
+                color: 'var(--gold)',
+                fontSize: '0.86rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Lock size={14} /> Mein Geheimnis (Privat)
+            </strong>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>+3 ★ bei Sieg</span>
+          </div>
+
+          {state.playMode === 'online' && localPlayer ? (
+            (() => {
+              const goal = SECRET_GOALS_BY_ID[localPlayer.secretGoalId];
+              const evalRes = evaluatePlayerSecretGoal(state, localPlayer.id);
+              return (
+                <div className="secret-goal-bar">
+                  <span>
+                    <strong>{goal?.title}</strong>{' '}
+                    {evalRes.fulfilled ? '✅' : `(${evalRes.progressText})`}
+                  </span>
+                  <button type="button" onClick={() => onPeekSecret(localPlayer.id)}>
+                    <Eye size={13} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                    Karte
+                  </button>
+                </div>
+              );
+            })()
+          ) : (
+            <div>
+              <p style={{ margin: '0 0 8px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                Tippe deinen Namen an, um dein persönliches Geheimziel geheim anzusehen:
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {state.players.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="item-pill"
+                    onClick={() => onPeekSecret(p.id)}
+                  >
+                    <span className="mp-color-dot" style={{ background: p.color }} />
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 };

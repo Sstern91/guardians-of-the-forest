@@ -12,14 +12,15 @@ import { GameState, MoveOption, NodeId } from '../game/types';
 
 interface GameBoardProps {
   state: GameState;
+  canAct: boolean;
   onSelectMove: (nodeId: NodeId) => void;
 }
 
-export const GameBoard: React.FC<GameBoardProps> = ({ state, onSelectMove }) => {
+export const GameBoard: React.FC<GameBoardProps> = ({ state, canAct, onSelectMove }) => {
   const [hoveredNodeId, setHoveredNodeId] = useState<NodeId | null>(null);
 
   const isSelectingMove =
-    (state.phase === 'select_move' || state.phase === 'bonus_move') && !state.prompt;
+    canAct && (state.phase === 'select_move' || state.phase === 'bonus_move') && !state.prompt;
 
   const moveMap = new Map<NodeId, MoveOption>();
   if (isSelectingMove) {

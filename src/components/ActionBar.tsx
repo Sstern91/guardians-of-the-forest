@@ -5,6 +5,7 @@ import {
   Feather,
   Handshake,
   Heart,
+  Hourglass,
   Search,
   ShoppingBag,
   SkipForward,
@@ -12,11 +13,12 @@ import {
   Swords,
 } from 'lucide-react';
 import { BOARD_NODES } from '../game/boardData';
-import { allCrystalsCollected } from '../game/engine';
+import { allCrystalsCollected, getPlayer } from '../game/engine';
 import { GameState } from '../game/types';
 
 interface ActionBarProps {
   state: GameState;
+  canAct: boolean;
   onRollMove: () => void;
   onRerollMoveFeather: () => void;
   onActionSearch: () => void;
@@ -30,6 +32,7 @@ interface ActionBarProps {
 
 export const ActionBar: React.FC<ActionBarProps> = ({
   state,
+  canAct,
   onRollMove,
   onRerollMoveFeather,
   onActionSearch,
@@ -42,6 +45,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
 }) => {
   const charId = state.activeCharacter;
   const ch = state.characters[charId];
+  const activePlayer = getPlayer(state, state.activePlayerId);
   const other = state.characters[charId === 'bear' ? 'hare' : 'bear'];
   const currentNode = BOARD_NODES[ch.position];
 
@@ -53,8 +57,11 @@ export const ActionBar: React.FC<ActionBarProps> = ({
 
   const phaseText = (() => {
     if (state.outcome !== 'playing') return 'Das Abenteuer ist beendet.';
+    if (!canAct) {
+      return `Warte auf ${activePlayer.name} (Team ${charId === 'bear' ? 'Bär' : 'Hase'})...`;
+    }
     if (state.phase === 'roll_move') {
-      return `Schritt 1: Würfle für ${ch.name} und ziehe bis zu so viele Felder vor.`;
+      return `Schritt 1: ${activePlayer.name} würfelt für ${ch.name} und zieht bis zu so viele Felder vor.`;
     }
     if (state.phase === 'select_move') {
       return `Schritt 1: Wähle ein markiertes Zielfeld auf dem Spielplan (bis zu ${state.moveRollTotal} Felder).`;
@@ -65,7 +72,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
     if (state.phase === 'resolve_field') {
       return 'Schritt 2: Führe den Effekt des Zielfelds aus.';
     }
-    return 'Schritt 3: Wähle genau eine Aktion für diesen Zug (oder beende den Zug).';
+    return `Schritt 3: ${activePlayer.name} wählt genau eine Aktion für diesen Zug.`;
   })();
 
   return (
@@ -78,14 +85,23 @@ export const ActionBar: React.FC<ActionBarProps> = ({
         />
         <div>
           <h3>
-            Runde {state.round} · {ch.name} ist am Zug
+            Runde {state.round} ·{' '}
+            {state.playMode === 'solo'
+              ? `${ch.name} ist am Zug`
+              : `${activePlayer.name} (${ch.name}) ist am Zug`}
           </h3>
           <p>{phaseText}</p>
         </div>
       </div>
 
       <div className="action-buttons">
-        {state.phase === 'roll_move' && !state.prompt && state.outcome === 'playing' && (
+        {!canAct && state.outcome === 'playing' && (
+          <span className="pill witch">
+            <Hourglass size={14} /> Team {charId === 'bear' ? 'Bär' : 'Hase'} handelt...
+          </span>
+        )}
+
+        {canAct && state.phase === 'roll_move' && !state.prompt && state.outcome === 'playing' && (
           <button type="button" className="btn-primary" onClick={onRollMove}>
             <Dices size={19} />
             Bewegung würfeln (1W6)
@@ -94,7 +110,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </button>
         )}
 
-        {state.phase === 'select_move' && !state.prompt && (
+        {canAct && state.phase === 'select_move' && !state.prompt && (
           <>
             <div className="die-badge" title={`Gewürfelt: ${state.moveRollRaw}`}>
               {state.moveRollTotal}
@@ -113,7 +129,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </>
         )}
 
-        {state.phase === 'choose_action' && !state.prompt && state.outcome === 'playing' && (
+        {canAct && state.phase === 'choose_action' && !state.prompt && state.outcome === 'playing' && (
           <>
             {canFinale && (
               <button type="button" className="action-chip finale" onClick={onActionFinale}>
@@ -177,7 +193,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
               type="button"
               className="action-chip"
               onClick={onActionExplore}
-              title="Ziehe eine Ereigniskarte"
+              title="Ziehe eine Ereigniskarte (bei Rätseln/Waldbewohnern darf ein anderer Spieler übernehmen!)"
             >
               <Compass size={15} />
               Erkunden
@@ -195,7 +211,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </>
         )}
 
-        {state.phase === 'bonus_move' && (
+        {canAct && state.phase === 'bonus_move' && (
           <span className="pill stars">
             <Sparkles size={14} /> Wähle dein Zielfeld auf der Karte!
           </span>

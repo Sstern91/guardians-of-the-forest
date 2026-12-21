@@ -5,23 +5,27 @@ import {
   Dices,
   Feather,
   Heart,
+  Hourglass,
   RefreshCw,
   Shield,
   Sparkles,
   Star,
   Swords,
   Timer,
+  Users,
   X,
 } from 'lucide-react';
 import { LOG_BARRIERS } from '../game/boardData';
 import { ITEM_CARDS, ITEM_ORDER, validateOwlAnswer } from '../game/cardsData';
-import { canAttemptFinaleTrial } from '../game/engine';
+import { canAttemptFinaleTrial, getPlayer } from '../game/engine';
 import { CharacterId, GameState, ItemId, TestKind } from '../game/types';
 
 interface PromptModalProps {
   state: GameState;
+  canAct: boolean;
   onZaubertrankChoice: (choice: 'star' | 'shadow') => void;
   onSelectTestKind: (kind: TestKind) => void;
+  onSetResponder: (playerId: string) => void;
   onRollTest: (reroll?: 'char' | 'feather') => void;
   onConfirmTest: () => void;
   onResolveEventCard: () => void;
@@ -46,8 +50,10 @@ interface PromptModalProps {
 
 export const PromptModal: React.FC<PromptModalProps> = ({
   state,
+  canAct,
   onZaubertrankChoice,
   onSelectTestKind,
+  onSetResponder,
   onRollTest,
   onConfirmTest,
   onResolveEventCard,
@@ -69,7 +75,6 @@ export const PromptModal: React.FC<PromptModalProps> = ({
 }) => {
   const prompt = state.prompt;
 
-  // Local interactive states for timers, owl inputs, fish swap
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
   const [storyText, setStoryText] = useState('');
@@ -108,29 +113,67 @@ export const PromptModal: React.FC<PromptModalProps> = ({
   if (!prompt) return null;
 
   const activeChar = state.characters[state.activeCharacter];
+  const activePlayer = getPlayer(state, state.activePlayerId);
+
+  const renderSpectatorNotice = (whoName: string) =>
+    !canAct ? (
+      <div className="mp-spectator-bar">
+        <Hourglass size={14} /> Live-Ansicht · Warte auf Entscheidung von <strong>{whoName}</strong>...
+      </div>
+    ) : null;
+
+  const renderResponderPicker = (currentPlayerId: string, disabled: boolean) => {
+    if (state.players.length <= 1) return null;
+    return (
+      <div className="mp-responder-box">
+        <small>
+          <Users size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+          Wer übernimmt diese Herausforderung? (Sterne gehen an diesen Spieler):
+        </small>
+        <div className="mp-responder-pills">
+          {state.players.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              disabled={disabled || !canAct}
+              className={`mp-switch-pill ${p.id === currentPlayerId ? 'active' : ''}`}
+              onClick={() => onSetResponder(p.id)}
+            >
+              <span className="mp-color-dot" style={{ background: p.color }} />
+              {p.name} ({p.team === 'bear' ? '🐻' : '🐰'})
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   // 1. ZAUBERTRANK
   if (prompt.type === 'zaubertrank') {
     const ch = state.characters[prompt.characterId];
+    const pl = getPlayer(state, prompt.playerId);
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
           <h2 className="modal-title">✨ Zaubertrank gefunden!</h2>
           <p className="modal-desc">
-            {ch.name} entdeckt einen schimmernden Zaubertrank. Wähle eine Wirkung:
+            <strong>{pl.name}</strong> ({ch.name}) entdeckt einen schimmernden Zaubertrank. Wähle
+            eine Wirkung:
           </p>
+          {renderSpectatorNotice(pl.name)}
           <div className="choice-grid">
             <button
               type="button"
               className="btn-primary"
+              disabled={!canAct}
               onClick={() => onZaubertrankChoice('star')}
             >
-              <Star size={17} /> +1 Stern erhalten
+              <Star size={17} /> +1 Stern für {pl.name}
             </button>
             <button
               type="button"
               className="btn-magic"
-              disabled={state.shadowPos <= 0}
+              disabled={!canAct || state.shadowPos <= 0}
               onClick={() => onZaubertrankChoice('shadow')}
             >
               <Sparkles size={17} /> Schattenhexe 1 Feld zurück
@@ -145,7 +188,8 @@ export const PromptModal: React.FC<PromptModalProps> = ({
   // 2. DICE TEST
   if (prompt.type === 'test') {
     const t = prompt.test;
-    const roller = state.characters[t.roller];
+    const rollerChar = state.characters[t.roller];
+    const rollerPlayer = getPlayer(state, t.rollerPlayerId);
     const total = t.rawRoll !== null ? t.rawRoll + t.bonus : null;
 
     return (
@@ -160,11 +204,15 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <div>
               <h2 className="modal-title">{t.title}</h2>
               <p className="modal-desc">{t.description}</p>
+              {renderSpectatorNotice(rollerPlayer.name)}
+
+              {t.allowPlayerSwitch && !t.resolved && renderResponderPicker(t.rollerPlayerId, false)}
 
               <div className="dice-box">
                 <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 10 }}>
-                  Prüfling: <strong style={{ color: 'var(--gold)' }}>{roller.name}</strong> ·
-                  Zielwert: <strong style={{ color: '#fff' }}>{t.difficulty} oder höher</strong>
+                  Prüfling: <strong style={{ color: 'var(--gold)' }}>{rollerPlayer.name}</strong> (
+                  {rollerChar.name}) · Zielwert:{' '}
+                  <strong style={{ color: '#fff' }}>{t.difficulty} oder höher</strong>
                 </div>
 
                 {!t.resolved && t.allowedKinds.length > 1 && (
@@ -179,6 +227,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                         <button
                           key={kind}
                           type="button"
+                          disabled={!canAct}
                           className={`choice-btn ${t.chosenKind === kind ? 'selected' : ''}`}
                           onClick={() => onSelectTestKind(kind)}
                           style={{ flex: 1 }}
@@ -191,7 +240,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 )}
 
                 {!t.resolved ? (
-                  <button type="button" className="btn-primary" onClick={() => onRollTest()}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={!canAct}
+                    onClick={() => onRollTest()}
+                  >
                     <Dices size={18} />
                     Prüfung würfeln (1W6
                     {t.bonus > 0
@@ -220,18 +274,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: 8,
-                        marginTop: 14,
-                      }}
-                    >
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
                       {t.canUseCharReroll && (
                         <button
                           type="button"
                           className="btn-magic"
+                          disabled={!canAct}
                           onClick={() => onRollTest('char')}
                         >
                           <RefreshCw size={15} />
@@ -244,13 +292,19 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                         <button
                           type="button"
                           className="btn-magic"
+                          disabled={!canAct}
                           onClick={() => onRollTest('feather')}
                         >
                           <Feather size={15} />
                           Zauberfeder nutzen (Neu würfeln)
                         </button>
                       )}
-                      <button type="button" className="btn-primary" onClick={onConfirmTest}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={!canAct}
+                        onClick={onConfirmTest}
+                      >
                         <Check size={16} /> Ergebnis übernehmen
                       </button>
                     </div>
@@ -276,11 +330,17 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </div>
             <div>
               <span className="pill stars" style={{ marginBottom: 10 }}>
-                <Sparkles size={13} /> Ereigniskarte gezogen
+                <Sparkles size={13} /> Ereigniskarte gezogen ({activePlayer.name})
               </span>
               <h2 className="modal-title">{c.title}</h2>
               <p className="modal-desc">{c.text}</p>
-              <button type="button" className="btn-primary" onClick={onResolveEventCard}>
+              {renderSpectatorNotice(activePlayer.name)}
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!canAct}
+                onClick={onResolveEventCard}
+              >
                 Ereignis ausführen
               </button>
             </div>
@@ -290,7 +350,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 4. DIE WALDFREUNDE (Beaver removes any intact log)
+  // 4. DIE WALDFREUNDE
   if (prompt.type === 'event_beaver') {
     const intact = LOG_BARRIERS.filter((l) => !state.brokenLogs.includes(l.id));
     return (
@@ -306,12 +366,14 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 Ein fleißiger Biber hilft euch! Wähle einen Baumstamm, der sofort entfernt werden
                 soll:
               </p>
+              {renderSpectatorNotice(activePlayer.name)}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {intact.map((l) => (
                   <button
                     key={l.id}
                     type="button"
                     className="choice-btn"
+                    disabled={!canAct}
                     onClick={() => onBeaverRemoveLog(l.id)}
                   >
                     🪵 {l.label} entfernen
@@ -341,10 +403,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 {victim.name} droht 1 Lebensherz zu verlieren. Der Bär darf versuchen, den Schaden
                 mit einem Kräftetest gegen 5 abzufangen!
               </p>
+              {renderSpectatorNotice('Team Bär / Betroffenes Team')}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <button
                   type="button"
                   className="btn-primary"
+                  disabled={!canAct}
                   onClick={() => onDornenfalleChoice(true)}
                 >
                   <Shield size={16} /> Bär fängt ab (Kräftetest gegen 5, +2 Bonus)
@@ -352,6 +416,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-danger"
+                  disabled={!canAct}
                   onClick={() => onDornenfalleChoice(false)}
                 >
                   Schaden hinnehmen (−1 Herz für {victim.name})
@@ -364,9 +429,10 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 6. WALDRÄTSEL 1–6 (Leaf Quiz)
+  // 6. WALDRÄTSEL 1–6
   if (prompt.type === 'event_riddle') {
     const c = prompt.card;
+    const responder = getPlayer(state, prompt.responderPlayerId);
     const rewardLabel = c.riddleReward === 'star' ? '1 Stern' : '1 Waldmünze';
     return (
       <div className="modal-backdrop">
@@ -379,8 +445,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               <h2 className="modal-title">{c.title}</h2>
               <p className="modal-desc">
                 Von welchem Baum stammt dieses Laubblatt? Richtige Antwort bringt{' '}
-                <strong>{rewardLabel}</strong>!
+                <strong>{rewardLabel}</strong> für <strong>{responder.name}</strong>!
               </p>
+              {renderSpectatorNotice(responder.name)}
+              {prompt.allowTakeover &&
+                !prompt.answered &&
+                renderResponderPicker(prompt.responderPlayerId, false)}
 
               <div className="choice-grid">
                 {(c.riddleOptions || []).map((opt) => {
@@ -394,7 +464,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                       key={opt}
                       type="button"
                       className={cls}
-                      disabled={Boolean(prompt.answered)}
+                      disabled={!canAct || Boolean(prompt.answered)}
                       onClick={() => onAnswerRiddle(opt)}
                     >
                       {opt}
@@ -416,7 +486,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                       ? `Richtig! Es ist ein ${c.riddleAnswer}-Blatt (+${rewardLabel})!`
                       : `Knapp daneben – die richtige Antwort war: ${c.riddleAnswer}.`}
                   </p>
-                  <button type="button" className="btn-primary" onClick={onFinishRiddle}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={!canAct}
+                    onClick={onFinishRiddle}
+                  >
                     Weiter
                   </button>
                 </div>
@@ -428,8 +503,9 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 7. DER GESELLIGE FUCHS (30s story timer)
+  // 7. DER GESELLIGE FUCHS
   if (prompt.type === 'event_fox') {
+    const responder = getPlayer(state, prompt.responderPlayerId);
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
@@ -440,6 +516,8 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <div>
               <h2 className="modal-title">{prompt.card.title}</h2>
               <p className="modal-desc">{prompt.card.text}</p>
+              {renderSpectatorNotice(responder.name)}
+              {prompt.allowTakeover && renderResponderPicker(prompt.responderPlayerId, false)}
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>
                 <div className={`timer-ring ${secondsLeft <= 5 && timerRunning ? 'urgent' : ''}`}>
@@ -460,7 +538,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               <textarea
                 rows={3}
                 className="input-field"
-                placeholder="Optional: Tippe hier deine kurze Waldgeschichte ein (oder erzähle sie einfach laut!)..."
+                placeholder="Optional: Kurze Waldgeschichte eintippen oder laut erzählen..."
                 value={storyText}
                 onChange={(e) => setStoryText(e.target.value)}
               />
@@ -469,15 +547,20 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-primary"
+                  disabled={!canAct}
                   onClick={() =>
-                    onTimedChallengeResult(true, 'Der gesellige Fuchs lauscht begeistert (+1 Stern)!')
+                    onTimedChallengeResult(
+                      true,
+                      `Der gesellige Fuchs lauscht ${responder.name} begeistert (+1 Stern)!`
+                    )
                   }
                 >
-                  <Star size={16} /> Geschafft! (+1 Stern)
+                  <Star size={16} /> Geschafft! (+1 ★ für {responder.name})
                 </button>
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() =>
                     onTimedChallengeResult(false, 'Die Geschichte war diesmal nicht fertig.')
                   }
@@ -492,17 +575,18 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 8. DIE ALTE EULE (Winterschlaf + Nachtaktiv)
+  // 8. DIE ALTE EULE
   if (prompt.type === 'event_owl') {
+    const responder = getPlayer(state, prompt.responderPlayerId);
     const checkOwl = () => {
       if (validateOwlAnswer(owlHib, owlNoc)) {
         onTimedChallengeResult(
           true,
-          `Die alte Eule nickt weise (${owlHib} & ${owlNoc} → +1 Stern)!`
+          `Die alte Eule nickt ${responder.name} weise zu (${owlHib} & ${owlNoc} → +1 Stern)!`
         );
       } else {
         setOwlError(
-          'Hmm, mindestens eines der Tiere wurde nicht erkannt (z. B. Igel / Murmeltier & Eule / Fuchs). Du kannst es korrigieren oder unten direkt bestätigen.'
+          'Mindestens eines der Tiere wurde nicht erkannt (z. B. Igel / Murmeltier & Eule / Fuchs).'
         );
       }
     };
@@ -516,6 +600,8 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <div>
               <h2 className="modal-title">{prompt.card.title}</h2>
               <p className="modal-desc">{prompt.card.text}</p>
+              {renderSpectatorNotice(responder.name)}
+              {prompt.allowTakeover && renderResponderPicker(prompt.responderPlayerId, false)}
 
               <label style={{ fontSize: '0.82rem', color: 'var(--gold)' }}>
                 Tier im Winterschlaf (z. B. Igel, Murmeltier, Siebenschläfer):
@@ -524,6 +610,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 type="text"
                 className="input-field"
                 value={owlHib}
+                disabled={!canAct}
                 onChange={(e) => {
                   setOwlHib(e.target.value);
                   setOwlError('');
@@ -538,6 +625,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 type="text"
                 className="input-field"
                 value={owlNoc}
+                disabled={!canAct}
                 onChange={(e) => {
                   setOwlNoc(e.target.value);
                   setOwlError('');
@@ -550,12 +638,18 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               )}
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="btn-primary" onClick={checkOwl}>
-                  Antwort prüfen (+1 Stern)
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={!canAct}
+                  onClick={checkOwl}
+                >
+                  Antwort prüfen (+1 ★ für {responder.name})
                 </button>
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() =>
                     onTimedChallengeResult(false, 'Die alte Eule schüttelt den Kopf.')
                   }
@@ -570,8 +664,9 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 9. DIE KRISTALLFEE (10s timer for 3 magical things)
+  // 9. DIE KRISTALLFEE
   if (prompt.type === 'event_fairy') {
+    const responder = getPlayer(state, prompt.responderPlayerId);
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
@@ -582,6 +677,8 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <div>
               <h2 className="modal-title">{prompt.card.title}</h2>
               <p className="modal-desc">{prompt.card.text}</p>
+              {renderSpectatorNotice(responder.name)}
+              {prompt.allowTakeover && renderResponderPicker(prompt.responderPlayerId, false)}
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>
                 <div className={`timer-ring ${secondsLeft <= 3 && timerRunning ? 'urgent' : ''}`}>
@@ -605,7 +702,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                     key={i}
                     type="text"
                     className="input-field"
-                    placeholder={`Magisches Ding ${i + 1}`}
+                    placeholder={`Magisch ${i + 1}`}
                     value={fairyWords[i]}
                     onChange={(e) => {
                       const next = [...fairyWords];
@@ -620,18 +717,20 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-primary"
+                  disabled={!canAct}
                   onClick={() =>
                     onTimedChallengeResult(
                       true,
-                      'Die Kristallfee klatscht vergnügt in die Hände (+1 Stern)!'
+                      `Die Kristallfee belohnt ${responder.name} (+1 Stern)!`
                     )
                   }
                 >
-                  <Star size={16} /> Geschafft! (+1 Stern)
+                  <Star size={16} /> Geschafft! (+1 ★ für {responder.name})
                 </button>
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() =>
                     onTimedChallengeResult(false, 'Die 10 Sekunden waren leider um.')
                   }
@@ -659,18 +758,20 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <div>
               <h2 className="modal-title">{prompt.card.title}</h2>
               <p className="modal-desc">{prompt.card.text}</p>
+              {renderSpectatorNotice(activePlayer.name)}
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={!canAfford}
+                  disabled={!canAct || !canAfford}
                   onClick={() => onDwarfChoice(true)}
                 >
-                  <Coins size={16} /> 1 Waldmünze geben → +2 Sterne
+                  <Coins size={16} /> 1 Münze geben → +2 ★ für {activePlayer.name}
                 </button>
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() => onDwarfChoice(false)}
                 >
                   Ablehnen
@@ -688,12 +789,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 11. DER KRISTALLFISCH (Swap any resource for another)
+  // 11. DER KRISTALLFISCH
   if (prompt.type === 'event_fish') {
     const canGive = (r: 'coin' | 'star' | 'heart') => {
       if (r === 'coin') return activeChar.coins >= 1;
-      if (r === 'star') return activeChar.stars >= 1;
-      return activeChar.hearts >= 2; // don't suicide with fish trade
+      if (r === 'star') return activePlayer.stars >= 1;
+      return activeChar.hearts >= 2;
     };
     const canGet = (r: 'coin' | 'star' | 'heart') => {
       if (r === fishGive) return false;
@@ -712,6 +813,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <div>
               <h2 className="modal-title">{prompt.card.title}</h2>
               <p className="modal-desc">{prompt.card.text}</p>
+              {renderSpectatorNotice(activePlayer.name)}
 
               <div style={{ marginBottom: 10 }}>
                 <small style={{ color: 'var(--gold)' }}>Abgeben:</small>
@@ -720,7 +822,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                     <button
                       key={r}
                       type="button"
-                      disabled={!canGive(r)}
+                      disabled={!canAct || !canGive(r)}
                       className={`choice-btn ${fishGive === r ? 'selected' : ''}`}
                       onClick={() => setFishGive(r)}
                       style={{ flex: 1, padding: '8px 6px', fontSize: '0.82rem' }}
@@ -738,7 +840,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                     <button
                       key={r}
                       type="button"
-                      disabled={!canGet(r)}
+                      disabled={!canAct || !canGet(r)}
                       className={`choice-btn ${fishGet === r ? 'selected' : ''}`}
                       onClick={() => setFishGet(r)}
                       style={{ flex: 1, padding: '8px 6px', fontSize: '0.82rem' }}
@@ -753,7 +855,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={!canGive(fishGive) || !canGet(fishGet)}
+                  disabled={!canAct || !canGive(fishGive) || !canGet(fishGet)}
                   onClick={() => onFishSwap(fishGive, fishGet)}
                 >
                   Tauschen
@@ -761,6 +863,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() => onFishSwap('none')}
                 >
                   Nicht tauschen
@@ -773,7 +876,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 12. DIE MOORKRÖTE (Trade resource between Bär and Hase)
+  // 12. DIE MOORKRÖTE
   if (prompt.type === 'event_toad') {
     const otherId: CharacterId = state.activeCharacter === 'bear' ? 'hare' : 'bear';
     const other = state.characters[otherId];
@@ -789,11 +892,12 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               <p className="modal-desc">
                 Tausche oder teile eine Ressource zwischen {activeChar.name} und {other.name}:
               </p>
+              {renderSpectatorNotice(activePlayer.name)}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <button
                   type="button"
                   className="choice-btn"
-                  disabled={activeChar.coins < 1}
+                  disabled={!canAct || activeChar.coins < 1}
                   onClick={() => onToadSwap('coin_to_other')}
                 >
                   🪙 {activeChar.name} gibt {other.name} 1 Waldmünze
@@ -801,7 +905,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="choice-btn"
-                  disabled={other.coins < 1}
+                  disabled={!canAct || other.coins < 1}
                   onClick={() => onToadSwap('coin_from_other')}
                 >
                   🪙 {other.name} gibt {activeChar.name} 1 Waldmünze
@@ -809,7 +913,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="choice-btn"
-                  disabled={activeChar.hearts < 2 || other.hearts >= other.maxHearts}
+                  disabled={!canAct || activeChar.hearts < 2 || other.hearts >= other.maxHearts}
                   onClick={() => onToadSwap('heart_to_other')}
                 >
                   ❤️ {activeChar.name} überträgt 1 Herz an {other.name}
@@ -817,7 +921,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="choice-btn"
-                  disabled={other.hearts < 2 || activeChar.hearts >= activeChar.maxHearts}
+                  disabled={!canAct || other.hearts < 2 || activeChar.hearts >= activeChar.maxHearts}
                   onClick={() => onToadSwap('heart_from_other')}
                 >
                   ❤️ {other.name} überträgt 1 Herz an {activeChar.name}
@@ -825,6 +929,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() => onToadSwap('none')}
                 >
                   Keinen Tausch durchführen
@@ -837,7 +942,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 13. DER EINKÄUFER (Free shop card) OR WALDHÄNDLER SHOP
+  // 13. DER EINKÄUFER / WALDHÄNDLER
   if (prompt.type === 'event_shopper' || prompt.type === 'shop') {
     const freeMode = prompt.type === 'event_shopper' || prompt.freeMode;
     const buyerId = prompt.type === 'shop' ? prompt.buyer : state.activeCharacter;
@@ -861,15 +966,16 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               <p style={{ margin: '4px 0 0', fontSize: '0.88rem', color: 'var(--text-muted)' }}>
                 {freeMode
                   ? `${buyer.name} darf eine beliebige verfügbare Wald-Gegenstandskarte kostenlos nehmen!`
-                  : `${buyer.name} hat ${buyer.coins} Waldmünzen. Jede Karte kann im Spiel nur einmal gekauft werden.`}
+                  : `${buyer.name} hat ${buyer.coins} Team-Waldmünzen. Jede Karte gibt es nur einmal.`}
               </p>
             </div>
-            {!freeMode && (
+            {!freeMode && canAct && (
               <button type="button" className="icon-btn" onClick={onCloseOptionalPrompt}>
                 <X size={16} /> Abbrechen
               </button>
             )}
           </div>
+          {renderSpectatorNotice(activePlayer.name)}
 
           <div className="shop-grid">
             {ITEM_ORDER.map((itemId) => {
@@ -890,7 +996,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                     type="button"
                     className="btn-primary"
                     style={{ width: '100%', padding: '8px 10px', fontSize: '0.82rem' }}
-                    disabled={!available || !affordable}
+                    disabled={!canAct || !available || !affordable}
                     onClick={() => onBuyItem(itemId)}
                   >
                     {!available
@@ -908,27 +1014,33 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 14. REWARD CHOICE (Der Hase / Der Bär event success)
+  // 14. REWARD CHOICE
   if (prompt.type === 'event_reward_choice') {
+    const pl = getPlayer(state, prompt.playerId);
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
           <h2 className="modal-title">Prüfung bestanden!</h2>
-          <p className="modal-desc">Wähle deine Belohnung für „{prompt.card.title}“:</p>
+          <p className="modal-desc">
+            <strong>{pl.name}</strong> wählt die Belohnung für „{prompt.card.title}“:
+          </p>
+          {renderSpectatorNotice(pl.name)}
           <div className="choice-grid">
             <button
               type="button"
               className="btn-primary"
+              disabled={!canAct}
               onClick={() => onEventRewardChoice('coin')}
             >
-              <Coins size={17} /> +1 Waldmünze
+              <Coins size={17} /> +1 Team-Waldmünze
             </button>
             <button
               type="button"
               className="btn-magic"
+              disabled={!canAct}
               onClick={() => onEventRewardChoice('star')}
             >
-              <Star size={17} /> +1 Stern
+              <Star size={17} /> +1 Stern für {pl.name}
             </button>
           </div>
         </div>
@@ -936,7 +1048,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 15. SCHUTZAMULETT REACTIVE PROMPT
+  // 15. SCHUTZAMULETT
   if (prompt.type === 'damage_confirm') {
     const ch = state.characters[prompt.characterId];
     return (
@@ -950,13 +1062,15 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               <h2 className="modal-title">Schutzamulett einsetzen?</h2>
               <p className="modal-desc">
                 {ch.name} würde durch <strong>{prompt.reason}</strong> 1 Lebensherz verlieren!
-                Möchtest du das <strong>Schutzamulett</strong> verbrauchen, um den Schaden komplett
+                Möchtet ihr das <strong>Schutzamulett</strong> verbrauchen, um den Schaden komplett
                 zu verhindern?
               </p>
+              {renderSpectatorNotice(ch.name)}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <button
                   type="button"
                   className="btn-primary"
+                  disabled={!canAct}
                   onClick={() => onDamageChoice(true)}
                 >
                   <Shield size={16} /> Schutzamulett einsetzen (kein Herzverlust!)
@@ -964,6 +1078,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-danger"
+                  disabled={!canAct}
                   onClick={() => onDamageChoice(false)}
                 >
                   Amulett aufsparen (−1 Herz hinnehmen)
@@ -976,7 +1091,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  // 16. MONDLATERNE REACTIVE PROMPT
+  // 16. MONDLATERNE
   if (prompt.type === 'witch_advance_confirm') {
     const bearHas = state.characters.bear.items.includes('mondlaterne');
     const holder: CharacterId = bearHas ? 'bear' : 'hare';
@@ -991,14 +1106,15 @@ export const PromptModal: React.FC<PromptModalProps> = ({
               <h2 className="modal-title">Mondlaterne einsetzen?</h2>
               <p className="modal-desc">
                 Die Schattenhexe will von Feld {state.shadowPos} auf Feld {state.shadowPos + 1} (von{' '}
-                {state.maxShadow}) vorrücken!{' '}
-                <strong>{state.characters[holder].name}</strong> besitzt die{' '}
-                <strong>Mondlaterne</strong>.
+                {state.maxShadow}) vorrücken! <strong>{state.characters[holder].name}</strong>{' '}
+                besitzt die <strong>Mondlaterne</strong>.
               </p>
+              {renderSpectatorNotice(state.characters[holder].name)}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <button
                   type="button"
                   className="btn-primary"
+                  disabled={!canAct}
                   onClick={() => onWitchAdvanceChoice(holder)}
                 >
                   <Sparkles size={16} /> Mondlaterne einsetzen (Schattenhexe stoppen!)
@@ -1006,6 +1122,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={!canAct}
                   onClick={() => onWitchAdvanceChoice(null)}
                 >
                   Aufsparen (Schattenhexe rückt vor)
@@ -1028,18 +1145,21 @@ export const PromptModal: React.FC<PromptModalProps> = ({
         <div className="modal-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h2 className="modal-title">Aktion: Helfen</h2>
-            <button type="button" className="icon-btn" onClick={onCloseOptionalPrompt}>
-              <X size={16} /> Abbrechen
-            </button>
+            {canAct && (
+              <button type="button" className="icon-btn" onClick={onCloseOptionalPrompt}>
+                <X size={16} /> Abbrechen
+              </button>
+            )}
           </div>
           <p className="modal-desc">
-            {helper.name} und {target.name} stehen am selben Ort! Wie möchtest du helfen?
+            {helper.name} und {target.name} stehen am selben Ort! Wie möchtet ihr helfen?
           </p>
+          {renderSpectatorNotice(activePlayer.name)}
           <div className="choice-grid">
             <button
               type="button"
               className="btn-primary"
-              disabled={helper.coins < 1}
+              disabled={!canAct || helper.coins < 1}
               onClick={() => onHelpChoice('coin')}
             >
               <Coins size={16} /> 1 Waldmünze an {target.name} geben
@@ -1047,7 +1167,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             <button
               type="button"
               className="btn-magic"
-              disabled={target.hearts >= target.maxHearts}
+              disabled={!canAct || target.hearts >= target.maxHearts}
               onClick={() => onHelpChoice('heart')}
             >
               <Heart size={16} /> 1 Herz bei {target.name} heilen
@@ -1061,11 +1181,8 @@ export const PromptModal: React.FC<PromptModalProps> = ({
   // 18. FINALE PRÜFUNGEN MODAL
   if (prompt.type === 'finale_modal') {
     const ch = state.characters[prompt.characterId];
-    const trials: Array<{
-      id: 'wurzeln' | 'zauber' | 'kristalle';
-      name: string;
-      desc: string;
-    }> = [
+    const pl = getPlayer(state, prompt.playerId);
+    const trials: Array<{ id: 'wurzeln' | 'zauber' | 'kristalle'; name: string; desc: string }> = [
       {
         id: 'wurzeln',
         name: '1. Die Wurzeln öffnen',
@@ -1088,15 +1205,17 @@ export const PromptModal: React.FC<PromptModalProps> = ({
         <div className="modal-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h2 className="modal-title">⚡ Das Finale im Herz des Waldes</h2>
-            <button type="button" className="icon-btn" onClick={onCloseOptionalPrompt}>
-              <X size={16} /> Zurück
-            </button>
+            {canAct && (
+              <button type="button" className="icon-btn" onClick={onCloseOptionalPrompt}>
+                <X size={16} /> Zurück
+              </button>
+            )}
           </div>
           <p className="modal-desc">
-            <strong>{ch.name}</strong> tritt der Schattenhexe entgegen! Besteht alle 3 Prüfungen in
-            beliebiger Reihenfolge – jede Figur muss mindestens eine Prüfung bestehen. Bei einem
-            Fehlschlag verliert {ch.name} 1 Herz.
+            <strong>{pl.name}</strong> ({ch.name}) tritt der Schattenhexe entgegen! Besteht alle 3
+            Prüfungen – jede Figur muss mindestens eine Prüfung bestehen.
           </p>
+          {renderSpectatorNotice(pl.name)}
 
           <div className="finale-trials-list">
             {trials.map((tr) => {
@@ -1121,7 +1240,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                   <button
                     type="button"
                     className="btn-magic"
-                    disabled={!check.allowed}
+                    disabled={!canAct || !check.allowed}
                     onClick={() => onStartFinaleTrial(tr.id)}
                   >
                     <Swords size={15} /> {doneBy ? 'Erledigt' : 'Prüfung starten'}
