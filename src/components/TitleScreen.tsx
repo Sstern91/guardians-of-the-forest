@@ -18,6 +18,7 @@ import {
 import { DIFFICULTIES } from '../game/boardData';
 import { PLAYER_COLORS } from '../game/engine';
 import { CharacterId, DifficultyId, LobbyPlayerConfig } from '../game/types';
+import { InstallAppButton } from './InstallAppButton';
 
 interface TitleScreenProps {
   initialRoomCode: string;
@@ -165,6 +166,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button type="button" className="btn-secondary" onClick={onOpenRules}>
                 <BookOpen size={15} /> Regeln
               </button>
+              <InstallAppButton />
             </div>
           </div>
         </div>

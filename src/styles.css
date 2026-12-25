@@ -2439,3 +2439,71 @@ button:disabled {
   background: rgba(56, 189, 248, 0.1);
   color: #e0f2fe;
 }
+
+/* ===== PWA SAFE AREAS & INSTALL GUIDE ===== */
+@supports (padding: max(0px)) {
+  .title-screen,
+  .game-shell,
+  .tut-shell {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+}
+
+.install-app-btn {
+  border-color: rgba(244, 208, 111, 0.42);
+  color: var(--gold);
+}
+
+.install-guide-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 14px;
+}
+
+.install-guide-preview img {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-gold);
+  flex-shrink: 0;
+}
+
+.install-guide-preview strong {
+  display: block;
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  margin-bottom: 2px;
+}
+
+.install-guide-preview span {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.38;
+}
+
+.install-steps {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 13px;
+  padding: 13px 15px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.install-steps ol {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
